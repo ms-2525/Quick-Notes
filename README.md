@@ -3,7 +3,7 @@
 Quick Notes is a local Windows/Electron note-taking app. It runs as a transparent floating window, can dock to the left or right edge of the screen, and stores notes as individual HTML files on the computer.
 
 **Version:** 3.0.0  
-**Docs refreshed:** 2026-08-30 from the current source tree.
+**Docs refreshed:** 2026-09-02 from the current source tree.
 
 If behavior and documentation ever conflict, treat **source code and tests** as the authority.
 
@@ -88,9 +88,9 @@ These run inside the Tiptap bundle via commands, not direct DOM mutation from `a
 | `Ctrl+Shift+R` | Reset floating window size; press again within 10 seconds to cycle screen positions (a pause restarts the cycle) |
 | `Ctrl+Shift+T` | Toggle always-on-top (**floating mode only**) |
 | `F11` | Toggle focus mode |
-| `Esc` | Close the topmost UI layer (table context menu → focus-mode quick menu → focus mode → trash preview → dock split drag → help → settings → trash panel → color popup → tag selector) |
+| `Esc` | Close the topmost UI layer (table context menu → focus-mode quick menu → focus mode → trash preview → dock split drag → help → settings → trash panel → color popup → tag selector → ⋮ overflow menu) |
 
-The in-app shortcuts reference (the ❓ button) lives inside the **Settings panel header** — it moved off the titlebar because shortcuts are reference material.
+The in-app shortcuts reference (the small **ⓘ** info button) lives inside the **Settings panel header** — it moved off the titlebar because shortcuts are reference material.
 
 ## Storage
 
@@ -173,6 +173,7 @@ Docking uses `src/scripts/appbar.ps1` and the Windows AppBar API. Dock operation
 npm install
 npm start                 # or: npm run dev
 npm run verify            # syntax check + tests + bundles
+npm run test:e2e          # end-to-end tests: launch the real app via Playwright (no browser download)
 npm run build:win         # Windows installer
 ```
 
@@ -214,6 +215,8 @@ npm run build:assets
 | `src/styles/` | tokens, shell, layout, editor, chrome, responsive |
 | `src/scripts/appbar.ps1` | Windows AppBar helper |
 | `test/` | Node test suite (`node --test`) |
+| `tests/` | Playwright end-to-end specs + helpers (launch the real Electron app) |
+| `playwright.config.js` | E2E test configuration (one fresh app launch per test) |
 | `scripts/check-source.js` | Syntax-check maintained JS |
 | `assets/` | App icons |
 | `AGENTS.md` | Coding-agent workflow and safety rules |
@@ -223,7 +226,7 @@ npm run build:assets
 ## Current UI Limitations
 
 - Corrupted notes are listed in **Settings → Note recovery** with a per-item Restore button; recovery is unavailable only if the preload bridge fails to load.
-- Main process has `emptyTrash`, but the UI only exposes per-note permanent delete plus age-based pruning (no Empty Trash button).
+- `emptyTrash` is already wired end-to-end (main process → note repository → preload bridge), but the UI offers no Empty Trash button — only per-note permanent delete plus age-based pruning.
 
 ## Practical Release Checklist
 
