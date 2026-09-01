@@ -1,0 +1,891 @@
+/* ========================================
+   SAVE INDICATOR (Titlebar)
+   ======================================== */
+.save-indicator {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    margin-right: 12px;
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    cursor: help;
+}
+
+.save-dot {
+    width: 8px;
+    height: 8px;
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    /* Soft blue accent - default/saved path uses status classes below */
+    transition: all 0.2s ease;
+    box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.45);
+    pointer-events: none;
+    flex-shrink: 0;
+}
+
+.save-dot.unsaved {
+    background: #ef4444;
+    /* Red - unsaved changes */
+    box-shadow: 0 0 6px #ef4444;
+}
+
+.save-dot.saving {
+    background: #eab308;
+    /* Yellow - saving */
+    animation: pulse 1s ease-in-out infinite;
+}
+
+.save-dot.saved {
+    background: var(--success);
+    /* Green - saved */
+    box-shadow: 0 0 6px var(--success);
+}
+
+/* ========================================
+   NOTIFICATION TOAST
+   App-wide feedback toast (errors, warnings, confirmations).
+   Markup is created by app.js (showNotification); the entry/leave
+   animation duration is fed from CONSTANTS.TIMING.NOTIFICATION_FADE_MS.
+   ======================================== */
+.notification {
+    position: fixed;
+    top: 50px;
+    right: 20px;
+    max-width: 300px;
+    padding: 10px 14px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-popup);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.45;
+    word-wrap: break-word;
+    z-index: 10001; /* above all popups */
+    /* Actual duration is set inline from CONSTANTS.TIMING.NOTIFICATION_FADE_MS */
+    animation: notification-slide-in 300ms ease;
+}
+
+/* Status accent colors — same semantics as the save-dot */
+.notification-success {
+    border-left-color: var(--success);
+}
+
+.notification-warning {
+    border-left-color: var(--warning);
+}
+
+.notification-error {
+    border-left-color: var(--danger);
+}
+
+/* Leaving state — added just before the toast is removed from the DOM */
+.notification.is-leaving {
+    /* Actual duration is set inline from CONSTANTS.TIMING.NOTIFICATION_FADE_MS */
+    animation: notification-fade-out 300ms ease forwards;
+}
+
+@keyframes notification-slide-in {
+    from {
+        transform: translateX(100%);
+        opacity: 0;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+@keyframes notification-fade-out {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0;
+    }
+}
+
+/* ========================================
+   STATUS BAR
+   ======================================== */
+.status-bar {
+    order: 10;
+    min-height: 24px;
+    height: auto;
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 4px 12px;
+    background: var(--bg-chrome);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-grow: 0;
+    z-index: 19;
+    flex-wrap: nowrap;
+    gap: 8px;
+    position: relative;
+}
+
+/* ========================================
+   BOTTOM BAR
+   ======================================== */
+.bottom-bar {
+    order: 11;
+    height: 38px;
+    min-height: 38px;
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    background: var(--bg-chrome);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+    z-index: 20;
+    gap: 8px;
+    /* Enable horizontal scrolling when content overflows */
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+/* Pill scrollbar for bottom bar in floating mode */
+.bottom-bar::-webkit-scrollbar {
+    height: 4px;
+}
+
+.bottom-bar::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.bottom-bar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+}
+
+.bottom-bar::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.bottom-bar::-webkit-scrollbar-thumb:active {
+    background: rgba(255, 255, 255, 0.6);
+}
+
+.bottom-bar-left {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    flex-shrink: 0;
+    min-width: max-content;
+}
+
+.bottom-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    margin-left: auto;
+    min-width: max-content;
+}
+
+.bottom-bar-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 5px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background var(--transition-fast), color var(--transition-fast);
+    min-width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+}
+
+.bottom-bar-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-heading);
+}
+
+.bottom-bar-btn:active {
+    background: var(--bg-active);
+    color: var(--text-heading);
+}
+
+.bottom-bar-btn.active {
+    color: var(--accent);
+    background: var(--bg-active);
+}
+
+.font-color-container {
+    position: relative;
+}
+
+#font-color-toggle-btn {
+    flex-direction: column;
+    padding: 2px 4px;
+    gap: 0;
+    height: auto;
+    min-height: 24px;
+}
+
+.font-icon-a {
+    font-weight: 700;
+    font-size: 13px;
+    line-height: 1.1;
+}
+
+.color-indicator {
+    width: 12px;
+    height: 2px;
+    background-color: var(--text);
+    border-radius: 1px;
+}
+
+.color-palette-popup {
+    position: absolute;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 6px;
+    display: flex;
+    gap: 4px;
+    box-shadow: var(--shadow-popup);
+    z-index: 9999;
+    /* Size and position set dynamically via JS */
+}
+
+.color-palette-popup[hidden],
+.tag-selector-dropdown[hidden] {
+    display: none !important;
+}
+
+.color-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    cursor: pointer;
+    transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.color-btn:hover {
+    transform: scale(1.15);
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.3);
+}
+
+.color-btn:active {
+    transform: scale(0.95);
+}
+
+.font-size-controls {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.metadata-display {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    color: var(--accent);
+    white-space: nowrap;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+}
+
+/* Metadata dot representation for narrow widths */
+.metadata-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+    cursor: help;
+}
+
+/* 
+ * Status Bar Click-to-Toggle Display
+ * Click on text to show dot, click on dot to show text
+ */
+
+/* Default: show text, hide dots */
+#meta-created,
+#meta-chars,
+#meta-updated {
+    display: inline;
+    cursor: pointer;
+    user-select: none;
+    padding: 2px 4px;
+    border-radius: var(--radius-sm);
+    transition: background var(--transition-fast);
+    color: var(--accent);
+}
+
+#meta-created:hover,
+#meta-chars:hover,
+#meta-updated:hover {
+    background: var(--bg-hover);
+}
+
+#meta-created-dot,
+#meta-chars-dot,
+#meta-updated-dot {
+    display: none;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: var(--radius-sm);
+    transition: background var(--transition-fast);
+}
+
+#meta-created-dot:hover,
+#meta-chars-dot:hover,
+#meta-updated-dot:hover {
+    background: var(--bg-hover);
+}
+
+/* When toggled to dot mode - hide text, show dot */
+.metadata-display.show-created-dot #meta-created,
+.metadata-display.show-chars-dot #meta-chars,
+.metadata-display.show-updated-dot #meta-updated {
+    display: none !important;
+}
+
+.metadata-display.show-created-dot #meta-created-dot,
+.metadata-display.show-chars-dot #meta-chars-dot,
+.metadata-display.show-updated-dot #meta-updated-dot {
+    display: inline-flex !important;
+}
+
+/* Hide separator when adjacent element is hidden */
+.metadata-display.show-chars-dot #meta-chars + .metadata-separator,
+.metadata-display.show-created-dot #meta-created + .metadata-separator,
+.metadata-display.show-updated-dot #meta-updated + .metadata-separator {
+    display: none;
+}
+
+.metadata-separator {
+    color: var(--border);
+    opacity: 0.5;
+}
+
+
+
+.nav-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    /* Tighter gap for buttons */
+}
+
+.nav-separator {
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    margin: 0 4px;
+    opacity: 0.5;
+}
+
+.font-size-display {
+    font-size: 11px;
+    color: var(--text-muted);
+    min-width: 24px;
+    text-align: center;
+    margin-left: 4px;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: var(--radius-sm);
+    transition: background 0.2s, color 0.2s;
+}
+
+.font-size-display:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+}
+
+/* Tag Selector in Bottom Bar */
+.tag-selector-container {
+    position: relative;
+    margin-left: 4px;
+}
+
+/* Tag selector button - more specific selector to override .bottom-bar-btn */
+.bottom-bar-btn.tag-selector-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 32px;
+    width: auto;
+    height: 26px;
+    padding: 0 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all var(--transition-normal);
+}
+
+.bottom-bar-btn.tag-selector-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+    color: var(--text-heading);
+}
+
+.bottom-bar-btn.tag-selector-btn:active {
+    transform: scale(0.95);
+}
+
+.bottom-bar-btn.tag-selector-btn.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+/* Filter active indicator - blue dot */
+.bottom-bar-btn.tag-selector-btn.filter-active {
+    position: relative;
+}
+
+.bottom-bar-btn.tag-selector-btn.filter-active::after {
+    content: '';
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    border-radius: 50%;
+    border: 1px solid var(--bg);
+}
+
+/* Note title with character counter — clear band so title ≠ body */
+.note-title-wrapper {
+    position: relative;
+    margin: 0;
+    padding: 0;
+    flex-shrink: 0;
+    background: rgba(0, 0, 0, 0.18);
+    /* Single full-width edge only (no inset second line / shadow double) */
+    border-bottom: 1px solid var(--border-strong);
+    transition: border-bottom-color var(--transition-normal);
+}
+
+/* Focus highlight reuses the same end-to-end border */
+.note-title-wrapper:focus-within {
+    border-bottom-color: var(--accent);
+}
+
+.note-title-wrapper:has(.has-invalid-char) {
+    border-bottom-color: var(--danger);
+}
+
+.note-title-input {
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-bottom: none;
+    color: var(--text-heading);
+    /* Pre-settings fallback only: the settings layer applies fontSize + 1px
+       inline (the title reads one step larger than the body text). */
+    font-size: 18px;
+    font-weight: 600;
+    padding: 6px 50px 6px 22px;
+    font-family: inherit;
+    outline: none;
+    transition: background var(--transition-fast);
+    box-sizing: border-box;
+    position: relative;
+    z-index: 1;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+}
+
+.note-title-input::placeholder {
+    color: var(--text-muted);
+    opacity: 0.75;
+    font-weight: 500;
+}
+
+.note-title-input:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.note-title-input:focus {
+    background: rgba(var(--accent-rgb), 0.06);
+}
+
+.note-title-input.has-invalid-char {
+    animation: shake 0.3s ease;
+}
+
+@keyframes shake {
+
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+
+    25% {
+        transform: translateX(-3px);
+    }
+
+    75% {
+        transform: translateX(3px);
+    }
+}
+
+.title-char-counter {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 10px;
+    color: var(--text-muted);
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+.note-title-input:focus~.title-char-counter,
+.title-char-counter.warning {
+    opacity: 1;
+}
+
+.title-char-counter.warning {
+    color: var(--warning);
+}
+
+.title-char-counter.error {
+    color: var(--danger);
+}
+
+.selected-tags-mini {
+    display: flex;
+    gap: 2px;
+    max-width: 60px;
+    overflow: hidden;
+    align-items: center;
+}
+
+.selected-tags-mini .mini-tag {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+}
+
+.tag-count-display {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 0 4px;
+    border-radius: 4px;
+    margin-left: 4px;
+}
+
+.tag-selector-dropdown {
+    position: absolute;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 0;
+    box-shadow: var(--shadow-popup);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 9999;
+    /* Size and position set dynamically via JS */
+}
+
+.tag-selector-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 10px 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.tag-count {
+    font-weight: 600;
+}
+
+.tag-count.at-limit {
+    color: #ef4444;
+}
+
+.tag-selector-list {
+    max-height: 150px;
+    overflow-y: auto;
+    padding: 4px 0;
+    flex: 1;
+    min-height: 30px;
+    scrollbar-width: thin;
+}
+
+/* Pill scrollbar for tag selector list */
+.tag-selector-list::-webkit-scrollbar {
+    width: 4px;
+}
+
+.tag-selector-list::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.tag-selector-list::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+}
+
+.tag-selector-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.tag-selector-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.tag-selector-item:hover {
+    background: var(--bg-hover);
+}
+
+.tag-selector-item.selected {
+    background: rgba(99, 102, 241, 0.15);
+}
+
+.tag-selector-item .checkmark {
+    color: var(--accent);
+    font-weight: bold;
+}
+
+/* Empty state for tag selector */
+.tag-selector-list:empty::before,
+.tag-selector-list > div:first-child:last-child[style*="cursor: default"] {
+    content: 'No tags yet';
+    display: block;
+    padding: 12px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-style: italic;
+}
+
+.tag-selector-create {
+    display: flex;
+    gap: 6px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.2);
+    flex-shrink: 0;
+}
+
+.new-tag-input {
+    flex: 1;
+    height: 26px;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: 11px;
+    padding: 0 8px;
+    outline: none;
+    transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
+    min-width: 0;
+}
+
+.new-tag-input::placeholder {
+    color: var(--text-muted);
+    opacity: 0.6;
+}
+
+.new-tag-input:hover {
+    background: var(--bg-input-hover);
+    border-color: var(--border-strong);
+}
+
+.new-tag-input:focus {
+    background: var(--bg-input-focus);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.add-new-tag-btn {
+    height: 26px;
+    padding: 0 8px;
+    background: var(--accent-soft);
+    border: 1px solid rgba(var(--accent-rgb), 0.4);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.add-new-tag-btn:hover {
+    background: rgba(var(--accent-rgb), 0.25);
+    border-color: var(--accent);
+    color: var(--accent-hover);
+}
+
+.add-new-tag-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Hide win controls in docked mode */
+.app.docked-mode .win-controls {
+    display: none;
+}
+
+/* ========================================
+   HELP PANEL
+   ======================================== */
+.help-panel {
+    position: absolute;
+    top: calc(var(--titlebar-height) + 8px);
+    left: 8px;
+    width: min(280px, calc(100% - 16px));
+    max-height: calc(100% - var(--titlebar-height) - 16px);
+    padding: 16px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    overflow: auto;
+    z-index: 50;
+    transition: opacity var(--transition-normal), transform var(--transition-normal);
+    opacity: 0;
+    transform: translateY(-8px);
+    pointer-events: none;
+}
+
+/* Pill scrollbar for help panel */
+.help-panel::-webkit-scrollbar {
+    width: 5px;
+}
+
+.help-panel::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.help-panel::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+}
+
+.help-panel::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.help-panel.visible {
+    display: flex;
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+}
+
+.help-panel.visible {
+    display: flex;
+}
+
+.help-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+}
+
+.help-close-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 20px;
+    cursor: pointer;
+    padding: 0 4px;
+    line-height: 1;
+    border-radius: var(--radius-sm);
+    transition: color var(--transition-normal), background var(--transition-normal);
+}
+
+.help-close-btn:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+}
+
+.help-close-btn:active {
+    transform: scale(0.95);
+}
+
+.help-content {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.help-section h3 {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--accent);
+    margin-bottom: 8px;
+}
+
+.help-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text);
+    padding: 4px 0;
+}
+
+.help-item kbd {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 2px 6px;
+    font-family: inherit;
+    font-size: 11px;
+    min-width: 24px;
+    text-align: center;
+}
+
+.help-item span {
+    color: var(--text-muted);
+}

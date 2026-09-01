@@ -1,0 +1,1654 @@
+/* Quick Notes feature and component styles. Core tokens and shell layout live in styles/. */
+
+/* ========================================
+   FOCUS MODE (F11) - Distraction-free writing
+   ======================================== */
+.app.focus-mode .titlebar,
+.app.focus-mode .bottom-bar,
+.app.focus-mode .status-bar,
+.app.focus-mode .notes-panel,
+.app.focus-mode .settings-panel,
+.app.focus-mode .help-panel,
+.app.focus-mode .trash-panel {
+    display: none !important;
+}
+
+.app.focus-mode .main-layout {
+    height: 100vh;
+}
+
+.app.focus-mode .editor-area {
+    /* Focus mode is edge-to-edge: the user wants virtually no frame around
+       the text. The old clamp(16px..80px) padding, the 900px width cap and
+       its auto-centering are gone so small AND wide/docked windows use the
+       full width. A single 4px hair (token) keeps text off the transparent
+       window edge. */
+    padding: var(--focus-mode-edge-gap);
+}
+
+/* The editor carries its own 16px/22px/18px padding in every mode; in focus
+   mode it must collapse too, or it would hide the near-zero area padding
+   above and the user would still see a chunky frame. */
+.app.focus-mode .editor {
+    padding: var(--focus-mode-edge-gap);
+}
+
+/* The heading fold toggles (the H1–H6 tabs) hang 16px to the LEFT of each
+   heading (editor.css, left: -16px) — they live in the left padding, not on
+   the text. Invariant across EVERY mode and width: title and body text
+   start 22px from the window edge (normal mode's offset), so pressing F11
+   never shifts text sideways, and the tabs always sit at the same 6px-from-
+   edge spot. The focus frame is 4px on every side, so the content carries
+   the rest of the gutter itself:
+     title: area gap + (22px − gap)               = 22px
+     body:  area gap + editor gap + (22px − 2·gap) = 22px
+   The gutter lives on the ProseMirror content (not .editor) because the
+   focus-mode guard in tests/e2e/focus-mode.spec.js pins the editor's own
+   padding near-zero (and asserts the no-jump invariant above). */
+.app.focus-mode .editor .ProseMirror {
+    padding-left: calc(22px - (2 * var(--focus-mode-edge-gap)));
+}
+
+.app.focus-mode .note-title-wrapper {
+    /* Title and body touch: the wrapper's border-bottom is the only divider. */
+    margin-bottom: 0;
+}
+
+.app.focus-mode .note-title-input {
+    /* The title keeps its normal-mode font (settings-driven) and stays left
+       aligned — only the row ergonomics differ: a slightly taller row, and a
+       right padding that clears the quick-menu and exit buttons. The left
+       padding is one edge-gap less than normal mode's 22px because the area
+       already contributes its 4px — title text lands on the same 22px start
+       as the body (see the gutter rule above). */
+    text-align: left;
+    padding: 10px 76px 10px calc(22px - var(--focus-mode-edge-gap));
+}
+
+/* The character counter would sit under the title-row buttons in Focus Mode. */
+.app.focus-mode #title-char-counter {
+    right: 76px;
+}
+
+.app.focus-mode .editor {
+    font-size: 16px;
+    line-height: 1.8;
+    min-height: calc(100vh - 200px);
+}
+
+/* Focus Mode title-row buttons: a small ✕ plus a quick-menu (⋮) that mirrors
+   the hidden titlebar. Both live inside .note-title-wrapper. */
+.focus-mode-exit-btn {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    opacity: 0.55;
+    transition: all var(--transition-normal);
+    z-index: 5;
+}
+
+.focus-mode-exit-btn:hover {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.15);
+    border-color: var(--accent);
+    color: var(--text);
+    /* Keep the vertical centering while scaling. */
+    transform: translateY(-50%) scale(1.08);
+}
+
+.focus-mode-exit-btn:active {
+    transform: translateY(-50%) scale(0.95);
+}
+
+.focus-menu-btn {
+    position: absolute;
+    right: 40px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: var(--text-muted);
+    cursor: pointer;
+    /* Only exists in Focus Mode — the real titlebar is visible otherwise. */
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    opacity: 0.55;
+    transition: all var(--transition-normal);
+    z-index: 5;
+}
+
+.app.focus-mode .focus-menu-btn {
+    display: flex;
+}
+
+.focus-menu-btn:hover {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.15);
+    border-color: var(--accent);
+    color: var(--text);
+    transform: translateY(-50%) scale(1.08);
+}
+
+.focus-menu-btn:active {
+    transform: translateY(-50%) scale(0.95);
+}
+
+/* The quick-menu popup — same look as the table context menu. */
+.focus-menu-popup {
+    position: fixed;
+    top: 68px;
+    right: 10px;
+    min-width: 190px;
+    padding: 5px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-popup);
+    z-index: 10000;
+}
+
+.focus-menu-popup[hidden] {
+    display: none !important;
+}
+
+.focus-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.focus-menu-item:hover,
+.focus-menu-item:focus-visible {
+    outline: none;
+    background: var(--bg-hover);
+}
+
+.focus-menu-item svg {
+    flex-shrink: 0;
+    opacity: 0.85;
+}
+
+/* On/off indicator for the toggle entries, synced when the menu opens. */
+.focus-menu-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    margin-left: auto;
+    opacity: 0;
+    transition: opacity var(--transition-fast);
+}
+
+.focus-menu-item.is-on .focus-menu-dot {
+    opacity: 1;
+}
+
+.focus-menu-divider {
+    height: 1px;
+    margin: 4px 5px;
+    background: var(--border);
+}
+
+/* ========================================
+   PEEK MODE (collapse to a strip on blur)
+   ======================================== */
+/* Floating mode: the window clips to the title bar, so no extra rules are
+   needed. Focus mode is special — the title bar is hidden there, so the
+   note title row becomes the collapsed strip instead.
+
+   The collapse must feel seamless: the title row keeps its exact Focus-Mode
+   geometry (padding, font size, ✕/⋮ buttons) and nothing inside it moves or
+   resizes — the window just becomes short enough that only the title row
+   stays above the fold. */
+.app.focus-mode.peek-collapsed .editor {
+    /* The body would still fill the strip below the title — hide it so the
+       collapsed strip shows only the note title and its row buttons. */
+    display: none;
+}
+
+.app.focus-mode.peek-collapsed #title-char-counter {
+    display: none !important;
+}
+
+.app.focus-mode.peek-collapsed .note-title-wrapper {
+    /* Long note names: the strip scrolls horizontally instead of clipping
+       (title-fit widens the input; this wrapper is the scroll area). */
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+}
+
+/* --- "App icon" collapsed style ----------------------------------------
+   settings-helpers sets .peek-style-icon from the persisted peekStyle
+   setting; the main process owns .peek-collapsed. The window shrinks to a
+   small square (PEEK_ICON_SIZE in constants.js) and shows only the app
+   icon — no title bar, no Focus Mode title row. The icon is the window
+   drag handle; hover-expand still works over it via the OS-cursor poll
+   (drag regions never deliver DOM events). */
+.peek-icon {
+    display: none;
+}
+
+.app.peek-style-icon.peek-collapsed {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+/* Every direct child of the app hides — including Focus Mode's title row;
+   the icon style ignores it by design. Only #peek-icon remains. */
+.app.peek-style-icon.peek-collapsed > :not(#peek-icon) {
+    display: none;
+}
+
+.app.peek-style-icon.peek-collapsed #peek-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 4px;
+    cursor: move;
+    -webkit-app-region: drag;
+}
+
+.app.peek-style-icon.peek-collapsed #peek-icon svg {
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+
+/* title-fit.js: when a title cannot shrink far enough outside the strip, the
+   input clips its tail with an ellipsis. */
+.title-fit-ellipsis {
+    text-overflow: ellipsis;
+    overflow: hidden;
+}
+
+/* ========================================
+   TITLEBAR
+   ======================================== */
+.titlebar {
+    display: flex;
+    align-items: center;
+    height: var(--titlebar-height);
+    padding: 0 12px;
+    gap: 4px;
+    background: var(--bg-chrome);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    user-select: none;
+}
+
+/* Buttons inside titlebar must NOT be draggable */
+.titlebar-btn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-sm);
+    transition: background var(--transition-fast), color var(--transition-fast);
+    /* Buttons never resize: when the bar is too narrow they collapse into
+       the ⋮ overflow menu instead of shrinking (see .is-collapsed below). */
+    flex-shrink: 0;
+    min-width: 20px; /* Minimum size */
+    min-height: 20px;
+    pointer-events: auto;
+    position: relative;
+    z-index: 10;
+    width: 28px;
+    height: 28px;
+}
+
+.titlebar-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* Ensure SVG icons don't block clicks */
+.titlebar-btn svg {
+    pointer-events: none;
+}
+
+.titlebar-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-heading);
+}
+
+.titlebar-btn:active {
+    background: var(--bg-active);
+}
+
+.titlebar-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* Active state for toggle buttons */
+.titlebar-btn.active {
+    color: var(--accent);
+    background: var(--bg-active);
+}
+
+/* Focus visible styles for all interactive elements */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* Note item focus state */
+.note-item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    background: var(--bg-hover);
+}
+
+.titlebar-btn.is-hidden {
+    display: none !important;
+}
+
+/* ========================================
+   TITLEBAR OVERFLOW (⋮)
+   Buttons keep their default size; when the bar is too narrow the
+   right-most buttons collapse into the ⋮ popup (window controls always
+   stay visible). app.js decides which buttons collapse.
+   ======================================== */
+.titlebar-btn.titlebar-overflow-btn {
+    /* Only shown when at least one button actually collapsed. */
+    display: none;
+}
+
+.titlebar-btn.titlebar-overflow-btn.is-visible {
+    display: flex;
+}
+
+.titlebar-btn.is-collapsed {
+    display: none !important;
+}
+
+/* The popup reuses .focus-menu-popup styling; only the anchor differs —
+   it drops from the titlebar instead of the focus-mode title row. */
+.titlebar-overflow-popup {
+    top: calc(var(--titlebar-height) + 4px);
+    right: 8px;
+}
+
+/* Menu items are shown/hidden to mirror exactly the collapsed buttons.
+   (.focus-menu-item's display:flex would otherwise beat the UA [hidden].) */
+.titlebar-overflow-popup .focus-menu-item[hidden] {
+    display: none;
+}
+
+/* Sidebar toggle/pin button */
+.sidebar-btn {
+    width: 28px;
+    height: 28px;
+    margin-right: 4px;
+}
+
+/* When sidebar is pinned/active, button glows accent color */
+.sidebar-btn.pinned {
+    color: var(--accent);
+    background: var(--bg-active);
+}
+
+/* Visual feedback while toggle is in progress */
+.sidebar-btn.toggling {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.sidebar-btn.toggling svg {
+    animation: pulse 0.6s ease-in-out infinite;
+}
+
+.app.docked-mode #notes-view-btn {
+    display: none;
+}
+
+/* Reset Window Size Button Visibility */
+/* No !important here on purpose: the base .titlebar-btn rule already shows
+   this button in floating mode, and an !important at ID specificity would
+   beat `.titlebar-btn.is-collapsed`, so the overflow menu could never hide
+   the button and the titlebar could never actually free its space. */
+.app:not(.docked-mode) #reset-size-btn-titlebar {
+    display: flex;
+}
+
+.app:not(.docked-mode) #reset-size-btn-bottom {
+    display: none !important;
+}
+
+/* The reset-size action is available only in floating mode. */
+.app.docked-mode #reset-size-btn-titlebar,
+.app.docked-mode #reset-size-btn-bottom {
+    display: none !important;
+}
+
+/* Drag area (stretches to fill space) */
+.titlebar-drag {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    min-width: 0;
+    -webkit-app-region: drag;
+}
+
+/* Window control buttons (minimize, close) */
+.win-controls {
+    display: flex;
+    gap: 4px;
+    margin-left: auto;
+    flex-shrink: 0;
+    min-width: 70px; /* Ensure space for 3 buttons */
+}
+
+.win-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-full);
+}
+
+.close-btn:hover {
+    background: var(--danger) !important;
+    color: white !important;
+}
+
+/* Settings Panel */
+.settings-panel {
+    position: absolute;
+    top: calc(var(--titlebar-height) + 8px);
+    right: 8px;
+    width: 260px;
+    max-height: calc(100% - var(--titlebar-height) - 16px);
+    padding: 16px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    overflow: auto;
+    z-index: 50;
+    transition: opacity var(--transition-normal), transform var(--transition-normal);
+    opacity: 0;
+    transform: translateY(-8px);
+    pointer-events: none;
+}
+
+/* Pill scrollbar for settings panel */
+.settings-panel::-webkit-scrollbar {
+    width: 5px;
+}
+
+.settings-panel::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.settings-panel::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+}
+
+.settings-panel::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.settings-panel.visible {
+    display: flex;
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+}
+
+.settings-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+}
+
+/* Keyboard-shortcuts button, relocated into the Settings header row. */
+.settings-help-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.settings-help-btn:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+}
+
+.setting-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text);
+}
+
+.setting-input {
+    height: 32px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--bg-input);
+    color: var(--text);
+    padding: 0 10px;
+    outline: none;
+    font-size: 12px;
+    width: 100%;
+    transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.setting-input:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-input-hover);
+}
+
+.setting-input:focus {
+    border-color: var(--accent);
+    background: var(--bg-input-focus);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.setting-number-wrap {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+}
+
+/* Inline setting row (label + toggle on same line) */
+.setting-row-inline {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+/* Toggle switch */
+.toggle-switch {
+    position: relative;
+    flex-shrink: 0;
+}
+
+.toggle-input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.toggle-track {
+    display: flex;
+    align-items: center;
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: var(--border-strong);
+    cursor: pointer;
+    transition: background var(--transition-fast);
+    padding: 2px;
+    box-sizing: border-box;
+}
+
+.toggle-input:checked + .toggle-track {
+    background: var(--accent);
+}
+
+.toggle-thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform var(--transition-fast);
+    flex-shrink: 0;
+}
+
+.toggle-input:checked + .toggle-track .toggle-thumb {
+    transform: translateX(16px);
+}
+
+
+.stepper-controls {
+    display: flex;
+    flex-direction: column;
+    width: 24px;
+    gap: 2px;
+}
+
+.stepper-btn {
+    flex: 1;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.stepper-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+}
+
+.stepper-btn:active {
+    background: var(--accent);
+    color: white;
+    border-color: var(--accent);
+    transform: scale(0.95);
+}
+
+.data-location-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.maintenance-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.maintenance-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.maintenance-info span {
+    font-weight: 500;
+}
+
+.maintenance-info small {
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.cleanup-result {
+    padding: 8px 12px;
+    margin: 0 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    text-align: center;
+}
+
+.cleanup-result.success {
+    background: rgba(74, 222, 128, 0.1);
+    color: #4ade80;
+}
+
+.cleanup-result.info {
+    background: rgba(96, 165, 250, 0.1);
+    color: #60a5fa;
+}
+
+.data-location-path {
+    font-size: 11px;
+    color: var(--text-muted);
+    background: rgba(0, 0, 0, 0.3);
+    padding: 6px 10px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    word-break: break-all;
+    width: 100%;
+    font-family: monospace;
+}
+
+.backup-status.success {
+    color: #4ade80;
+    border-color: rgba(74, 222, 128, 0.35);
+}
+
+.backup-status.info {
+    color: var(--text-muted);
+}
+
+.backup-status.error {
+    color: #f87171;
+    border-color: rgba(248, 113, 113, 0.35);
+}
+
+.setting-hint {
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1.35;
+}
+
+.cleanup-result.error {
+    background: rgba(248, 113, 113, 0.12);
+    color: #f87171;
+}
+
+.corrupted-list {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+.corrupted-empty {
+    font-size: 12px;
+    color: var(--text-muted);
+    padding: 6px 0;
+}
+
+.corrupted-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.22);
+}
+
+.corrupted-item-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+}
+
+.corrupted-item-name {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    word-break: break-all;
+}
+
+.corrupted-item-detail {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+.corrupted-item .setting-btn {
+    flex-shrink: 0;
+}
+
+.corrupted-item .setting-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.setting-btn {
+    height: 28px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 500;
+    transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.setting-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-hover);
+}
+
+.setting-btn:active {
+    transform: scale(0.98);
+}
+
+/* ========================================
+   MAIN LAYOUT
+   Flex row - order determines position
+   ======================================== */
+.main-layout {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    min-height: 0;
+}
+
+/* Editor is first by default */
+.editor-area {
+    order: 1;
+    min-height: 0;
+}
+
+/* Notes panel is hidden by default (order doesn't matter when width is 0) */
+.notes-panel {
+    order: 2;
+    min-height: 0;
+}
+
+/* ========================================
+   NOTES PANEL (the OneNote-style sidebar)
+   
+   BEHAVIOR:
+   - Hidden by default (width: 0)
+   - When docked mode ON: slides in from RIGHT
+   - Stays visible no matter what (always-on-top window)
+   ======================================== */
+.notes-panel {
+    width: 0;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    transition: width 0.25s ease, min-width 0.25s ease, opacity 0.25s ease, transform 0.25s ease;
+    flex-shrink: 0;
+    order: 2;
+    position: relative;
+    opacity: 0;
+    transform: translateX(-8px);
+    pointer-events: none;
+    will-change: transform, opacity;
+}
+
+.app:not(.docked-mode) .notes-panel.visible {
+    opacity: 1;
+    transform: translateX(0);
+    pointer-events: auto;
+}
+
+.app:not(.docked-mode) .notes-panel.sliding-in {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.app:not(.docked-mode) .notes-panel.sliding-out {
+    opacity: 0;
+    transform: translateX(8px);
+    pointer-events: none;
+}
+
+/* When docked mode is active, panel expands */
+.notes-panel.visible {
+    width: var(--panel-width);
+    min-width: var(--panel-width);
+}
+
+.app.show-notes-only:not(.docked-mode) .notes-panel {
+    width: 100%;
+    min-width: 100%;
+    border-left: none;
+}
+
+.app.show-notes-only:not(.docked-mode) .editor-area {
+    display: none;
+}
+
+/* Status bar should be visible even in notes-only mode */
+.app.show-notes-only:not(.docked-mode) .status-bar {
+    display: flex !important;
+}
+
+/* Docked mode uses vertical split: editor on top, notes at bottom */
+.app.docked-mode .main-layout {
+    flex-direction: column;
+}
+
+.app.docked-mode .editor-area {
+    order: 1;
+    flex: 0 0 calc(var(--dock-editor-ratio, 58) * 1%);
+    min-height: 90px;
+    border-bottom: 1px solid var(--border);
+}
+
+.dock-splitter {
+    display: none;
+    flex: 0 0 0;
+}
+
+.app.docked-mode .dock-splitter {
+    display: block;
+    order: 2;
+    flex: 0 0 8px;
+    cursor: row-resize;
+    background: transparent;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    position: relative;
+}
+
+.app.docked-mode .dock-splitter::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 2px;
+    transform: translate(-50%, -50%);
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.24);
+}
+
+.app.docked-mode .dock-splitter:hover,
+.app.dock-split-resizing .dock-splitter {
+    background: var(--accent-soft);
+}
+
+.app.docked-mode .notes-panel {
+    order: 4;
+    width: 100%;
+    min-width: 100%;
+    flex: 1 1 auto;
+    min-height: 110px;
+    border-left: none;
+    border-right: none;
+    border-top: 1px solid var(--border);
+    /* Separator line */
+    transition: none;
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+}
+
+.app.docked-mode .notes-panel.visible {
+    width: 100%;
+    min-width: 100%;
+}
+
+.app.docked-mode .notes-panel.collapsed {
+    display: none !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    flex: 0 0 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+    border: none !important;
+}
+
+.app.docked-mode .bottom-bar {
+    order: 3;
+    width: 100%;
+    min-width: 100%;
+    height: 34px;
+    min-height: 34px;
+    max-height: 34px;
+    border-top: 1px solid var(--border);
+    border-bottom: none;
+    flex-shrink: 0;
+    flex-grow: 0;
+    z-index: 25;
+    margin: 0;
+    box-sizing: border-box;
+    padding: 0 6px;
+    gap: 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    position: relative;
+}
+
+.app.docked-mode #collapse-notes-btn {
+    display: flex !important;
+}
+
+.app.docked-mode #collapse-notes-btn svg {
+    transition: transform 0.3s ease;
+}
+
+.app.docked-mode.notes-collapsed #collapse-notes-btn svg {
+    transform: rotate(180deg);
+}
+
+/* When notes are collapsed in dock mode, editor takes full height */
+.app.docked-mode.notes-collapsed .editor-area {
+    flex: 1 1 auto !important;
+    height: auto !important;
+    max-height: 100% !important;
+}
+
+.app.docked-mode.notes-collapsed .dock-splitter {
+    display: none !important;
+}
+
+.notes-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    background: transparent;
+}
+
+.notes-header-actions {
+    display: flex;
+    align-items: center;
+    flex-direction: row;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.notes-header-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font-size: 11px;
+    padding: 3px 6px;
+    cursor: pointer;
+    transition: background var(--transition-normal), color var(--transition-normal), border-color var(--transition-normal);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.notes-header-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-hover);
+}
+
+.notes-header-btn.trash-btn {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: var(--radius-md);
+    background: rgba(239, 68, 68, 0.08);
+    border-color: rgba(239, 68, 68, 0.3);
+    color: var(--danger);
+}
+
+.notes-header-btn.trash-btn:hover,
+.notes-header-btn.trash-btn.active {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+    color: var(--danger);
+    box-shadow: 0 0 12px rgba(239, 68, 68, 0.3);
+}
+
+.notes-header-btn.trash-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+.new-note-btn {
+    background: var(--accent-soft);
+    border: 1px solid rgba(var(--accent-rgb), 0.45);
+    border-radius: var(--radius-md);
+    color: var(--text-heading);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.new-note-btn:hover {
+    background: var(--accent-soft-hover);
+    border-color: var(--accent);
+    color: var(--accent-hover);
+}
+
+.new-note-btn:active {
+    background: var(--bg-active);
+}
+
+.note-item-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    align-items: center;
+    margin-left: 4px;
+    flex-shrink: 0;
+}
+
+/* Search Box */
+.search-box-container {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.search-input {
+    width: 100%;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    color: var(--text);
+    font-size: 12px;
+    padding: 6px 12px;
+    outline: none;
+    transition: all var(--transition-fast);
+}
+
+.search-input:hover {
+    background: var(--bg-input-hover);
+    border-color: var(--border-strong);
+}
+
+.search-input:focus {
+    background: var(--bg-input-focus);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.search-input::placeholder {
+    color: var(--text-muted);
+    opacity: 0.6;
+}
+
+/* Notes list */
+.notes-list {
+    list-style: none;
+    overflow-y: auto;
+    flex: 1;
+    padding: 6px;
+}
+
+.notes-empty {
+    padding: 20px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+/* Modern pill scrollbar - whitish style */
+.notes-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+.notes-list::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.notes-list::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background-clip: content-box;
+}
+
+.notes-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.notes-list::-webkit-scrollbar-thumb:active {
+    background: rgba(255, 255, 255, 0.6);
+}
+
+.note-item {
+    padding: 10px 12px;
+    border-radius: var(--radius-lg);
+    cursor: pointer;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: all var(--transition-normal);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.note-item:hover {
+    background: var(--bg-hover);
+    color: var(--text-heading);
+    border-color: var(--border);
+    transform: translateX(2px);
+}
+
+.note-item.active {
+    background: var(--accent-soft);
+    color: var(--text-heading);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+.note-item-name {
+    flex: 1;
+    word-break: break-word;
+    white-space: normal;
+}
+
+.note-item-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.note-item-meta {
+    font-size: 11px;
+    color: rgba(232, 232, 240, 0.55);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.note-item-preview {
+    font-size: 10px;
+    color: rgba(232, 232, 240, 0.4);
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-top: 2px;
+}
+
+.note-item-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.note-tag {
+    font-size: 9px;
+    padding: 2px 6px;
+    background: var(--accent-soft);
+    border: 1px solid rgba(59, 130, 246, 0.25);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+
+.note-tag:hover {
+    background: var(--accent-soft-hover);
+    border-color: var(--accent);
+    transform: translateY(-1px);
+}
+
+/* Tag filter dropdown */
+.tag-filter-container {
+    position: relative;
+    margin-left: auto;
+}
+
+.tag-filter-btn {
+    background: rgba(99, 102, 241, 0.1);
+    border: 1px solid rgba(99, 102, 241, 0.3);
+    border-radius: 12px;
+    color: var(--text-muted);
+    font-size: 11px;
+    padding: 3px 10px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.2s ease;
+}
+
+.tag-filter-btn:hover,
+.tag-filter-btn.active {
+    background: rgba(99, 102, 241, 0.2);
+    border-color: var(--accent);
+    color: var(--accent-hover);
+    box-shadow: 0 0 8px rgba(99, 102, 241, 0.2);
+}
+
+.tag-filter-dropdown {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    margin-top: 4px;
+    background: rgba(20, 22, 30, 0.98);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    min-width: 120px;
+    max-height: 200px;
+    overflow-y: auto;
+    z-index: 100;
+    display: none;
+    flex-direction: column;
+    padding: 4px 0;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* Pill scrollbar for tag filter dropdown */
+.tag-filter-dropdown::-webkit-scrollbar {
+    width: 4px;
+}
+
+.tag-filter-dropdown::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.tag-filter-dropdown::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+}
+
+.tag-filter-dropdown::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.tag-filter-dropdown.visible {
+    display: flex;
+}
+
+.tag-filter-item {
+    padding: 6px 12px;
+    font-size: 11px;
+    color: var(--text);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    transition: background 0.15s;
+}
+
+.tag-filter-item:hover {
+    background: var(--bg-hover);
+}
+
+.tag-filter-item.active {
+    background: var(--bg-active);
+    color: var(--accent-hover);
+}
+
+.tag-filter-clear {
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
+    padding-top: 4px;
+    color: var(--text-muted);
+}
+
+.note-meta-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    line-height: 1.4;
+}
+
+.note-meta-label {
+    opacity: 0.6;
+    margin-right: 4px;
+}
+
+/* Note List Item Actions */
+.note-delete-btn,
+.note-export-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 14px;
+    cursor: pointer;
+    padding: 2px;
+    line-height: 1;
+    border-radius: 4px;
+    opacity: 0;
+    transition: all var(--transition);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.note-pin-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 12px;
+    cursor: pointer;
+    padding: 2px;
+    line-height: 1;
+    border-radius: 4px;
+    opacity: 0;
+    transition: all var(--transition);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.note-delete-btn:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.note-export-btn:hover {
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+}
+
+.note-pin-btn:hover {
+    background: rgba(255, 193, 7, 0.2);
+    color: #f6c453;
+}
+
+.note-item.pinned .note-pin-btn {
+    opacity: 1;
+    color: #f6c453;
+}
+
+.note-item:hover .note-delete-btn,
+.note-item:hover .note-export-btn,
+.note-item:hover .note-pin-btn,
+.note-item:focus-within .note-delete-btn,
+.note-item:focus-within .note-export-btn,
+.note-item:focus-within .note-pin-btn {
+    opacity: 1;
+}
+
+.trash-panel {
+    position: absolute;
+    top: 44px;
+    left: 8px;
+    right: 8px;
+    background: rgba(30, 20, 20, 0.98);
+    border: 2px solid var(--danger);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), 0 0 20px rgba(239, 68, 68, 0.15);
+    display: none;
+    flex-direction: column;
+    max-height: 70%;
+    z-index: 50;
+}
+
+.trash-panel.visible {
+    display: flex;
+}
+
+.trash-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(239, 68, 68, 0.3);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--danger);
+}
+
+.trash-close-btn {
+    background: transparent;
+    border: none;
+    color: var(--danger);
+    font-size: 20px;
+    cursor: pointer;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: var(--radius-sm);
+    transition: background var(--transition-normal), color var(--transition-normal);
+}
+
+.trash-close-btn:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.trash-list {
+    overflow-y: auto;
+    padding: 8px;
+}
+
+/* Pill scrollbar for trash list */
+.trash-list::-webkit-scrollbar {
+    width: 4px;
+}
+
+.trash-list::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.trash-list::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+}
+
+.trash-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.trash-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font-size: 12px;
+    border: 1px solid transparent;
+    transition: background var(--transition-normal), border-color var(--transition-normal);
+}
+
+.trash-item:hover {
+    background: rgba(239, 68, 68, 0.08);
+    border-color: rgba(239, 68, 68, 0.2);
+    color: var(--text);
+}
+
+.trash-item-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.trash-item-actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.trash-restore-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--accent);
+    font-size: 11px;
+    padding: 3px 8px;
+    cursor: pointer;
+    transition: background var(--transition-normal), border-color var(--transition-normal), color var(--transition-normal);
+    flex-shrink: 0;
+}
+
+.trash-restore-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-hover);
+}
+
+.trash-delete-btn {
+    background: transparent;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    border-radius: var(--radius-sm);
+    color: var(--danger);
+    font-size: 14px;
+    width: 24px;
+    height: 24px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background var(--transition-normal), border-color var(--transition-normal), transform var(--transition-fast);
+    flex-shrink: 0;
+}
+
+.trash-delete-btn:hover {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.trash-delete-btn:active {
+    transform: scale(0.95);
+}
+
+.trash-empty {
+    padding: 14px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12px;
+}

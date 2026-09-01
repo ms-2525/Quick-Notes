@@ -1,0 +1,73 @@
+:root {
+    /* Grimoire-inspired charcoal base (RGB kept separate so transparency setting can drive alpha) */
+    --base-bg-rgb: 45, 45, 47;
+    --base-panel-rgb: 38, 38, 40;
+    --bg-alpha: 0.95;
+    --panel-alpha: 0.98;
+    --bg: rgba(var(--base-bg-rgb), var(--bg-alpha));
+    --bg-solid: #2d2d2f;
+    --bg-panel: rgba(var(--base-panel-rgb), var(--panel-alpha));
+    --bg-hover: rgba(255, 255, 255, 0.06);
+    --bg-active: rgba(var(--accent-rgb), 0.18);
+    --bg-input: rgba(0, 0, 0, 0.28);
+    --bg-input-hover: rgba(0, 0, 0, 0.36);
+    --bg-input-focus: rgba(0, 0, 0, 0.44);
+    --bg-chrome: rgba(var(--base-panel-rgb), var(--bg-alpha));
+    --bg-elevated: rgba(var(--base-panel-rgb), 0.98);
+
+    /* Text hierarchy tuned for charcoal */
+    --text: #d4d4d4;
+    --text-muted: #8a8a8a;
+    --text-heading: #ececec;
+    --text-secondary: #a8a8a8;
+
+    /* Soft blue that sits on monochrome charcoal */
+    --accent: #6b9bcf;
+    --accent-secondary: #5a8ab8;
+    --accent-hover: #85b0db;
+    --accent-rgb: 107, 155, 207;
+    --accent-soft: rgba(var(--accent-rgb), 0.16);
+    --accent-soft-hover: rgba(var(--accent-rgb), 0.26);
+    --accent-gradient: linear-gradient(135deg, #6b9bcf 0%, #5a8ab8 100%);
+    --accent-gradient-hover: linear-gradient(135deg, #85b0db 0%, #6b9bcf 100%);
+
+    /* Functional status colors (kept distinct) */
+    --danger: #ef4444;
+    --danger-soft: rgba(239, 68, 68, 0.15);
+    --success: #22c55e;
+    --warning: #f59e0b;
+
+    /* Flat monochrome edges */
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    /* In-note horizontal rule (---); stronger than UI borders so it reads on charcoal */
+    --divider: rgba(255, 255, 255, 0.42);
+    --border-focus: rgba(var(--accent-rgb), 0.55);
+    /* Active window frame — brighter than accent so focus reads on charcoal */
+    --window-border-active: #c5ddf5;
+    --window-border-active-glow: rgba(197, 221, 245, 0.45);
+    --window-border-active-inset: rgba(197, 221, 245, 0.5);
+
+    --titlebar-height: 40px;
+    --panel-width: 200px;
+    --dock-editor-ratio: 58;
+    --window-border-width: 1.5px;
+    /* Frame around the text in Focus Mode (applied to both the editor area
+       and the editor itself, so the two padding layers add up to this).
+       The LEFT side is special: focus mode derives its content gutter from
+       this token (layout.css) so text starts at the same 22px offset as
+       normal mode — pressing F11 never shifts text sideways. */
+    --focus-mode-edge-gap: 4px;
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 8px;
+    --radius-xl: 12px;
+    --radius-full: 999px;
+
+    /* Floating popups: focus menu, table context menu, color palette, tag selector */
+    --shadow-popup: 0 8px 28px rgba(0, 0, 0, 0.55);
+
+    --transition-fast: 0.15s ease;
+    --transition-normal: 0.2s ease;
+    --transition-slow: 0.3s ease;
+}

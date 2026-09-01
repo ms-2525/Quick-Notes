@@ -1,0 +1,313 @@
+/* ========================================
+   ACCESSIBILITY
+   ======================================== */
+@media (prefers-reduced-motion: reduce) {
+    * {
+        transition-duration: 0.01ms !important;
+    }
+}
+
+@media (max-width: 260px) {
+    .settings-panel {
+        top: calc(var(--titlebar-height) + 2px);
+        right: 4px;
+        width: calc(100% - 8px);
+        padding: 6px;
+        gap: 6px;
+    }
+
+    .setting-row {
+        font-size: 9px;
+        gap: 3px;
+    }
+
+    .setting-input {
+        height: 24px;
+        font-size: 10px;
+        padding: 0 6px;
+    }
+
+    .stepper-controls {
+        width: 22px;
+    }
+}
+
+@media (max-width: 240px) {
+    .titlebar {
+        padding: 0 3px;
+        gap: 1px;
+    }
+
+    .titlebar-btn {
+        width: 20px;
+        height: 20px;
+        min-width: 18px;
+        min-height: 18px;
+    }
+
+    .titlebar-btn svg {
+        width: 12px;
+        height: 12px;
+    }
+
+    .sidebar-btn {
+        width: 20px;
+        height: 20px;
+        margin-right: 0;
+    }
+
+    .titlebar-drag {
+        padding: 0 1px;
+    }
+
+    .win-controls {
+        gap: 1px;
+    }
+
+    .win-btn {
+        width: 20px;
+        height: 20px;
+    }
+}
+
+/* Titlebar buttons no longer shrink or hide at narrow widths: the ⋮
+   overflow menu (see layout.css / app.js) collapses them at their default
+   size instead, and window controls always stay visible. */
+
+/* ========================================
+   RESPONSIVE: NARROW WINDOW (200px docked)
+   ======================================== */
+@media (max-width: 220px) {
+
+    /* App shell - prevent overflow but allow bottom bar scroll */
+    .app {
+        min-width: 0;
+        overflow: hidden;
+    }
+    
+    /* Force bottom bar scrollbar visible */
+    .bottom-bar {
+        overflow-x: scroll !important;
+        padding-bottom: 2px;
+    }
+    
+    .bottom-bar::-webkit-scrollbar {
+        height: 6px !important;
+        display: block !important;
+    }
+
+    .app.docked-mode {
+        min-width: 150px;
+    }
+
+    /* Main layout - ensure proper shrinking */
+    .main-layout {
+        min-width: 0;
+    }
+
+    .app.docked-mode .main-layout {
+        min-width: 0;
+    }
+
+    .app.docked-mode .editor-area {
+        min-width: 0;
+    }
+
+    /* Bottom bar adjustments - allow scrolling on small screens */
+    .bottom-bar {
+        padding: 0 4px;
+        gap: 4px;
+        min-width: 0;
+        overflow-x: scroll !important;
+        height: 40px; /* Extra height for scrollbar */
+        overflow-y: hidden;
+    }
+
+    .bottom-bar-left {
+        gap: 2px;
+        flex-shrink: 0; /* Don't shrink - force scroll */
+        overflow: visible;
+    }
+
+    .bottom-bar-right {
+        gap: 4px;
+        flex-shrink: 0;
+    }
+
+    .bottom-bar-btn {
+        min-width: 22px;
+        height: 22px;
+        padding: 2px;
+        flex-shrink: 0;
+    }
+
+    .bottom-bar-btn svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    .font-size-controls {
+        gap: 2px;
+    }
+
+    .font-size-display {
+        min-width: 18px;
+        font-size: 10px;
+        margin-left: 0;
+    }
+
+    .nav-controls {
+        gap: 2px;
+    }
+
+    .nav-separator {
+        margin: 0 2px;
+    }
+
+    .font-icon-a {
+        font-size: 11px;
+    }
+
+    .color-indicator {
+        width: 10px;
+    }
+
+    .bottom-bar-btn.tag-selector-btn {
+        min-width: 26px;
+        height: 22px;
+        padding: 0 4px;
+    }
+
+    .selected-tags-mini {
+        max-width: 30px;
+    }
+
+    /* Status bar adjustments */
+    .status-bar {
+        padding: 2px 4px;
+        min-width: 0;
+    }
+
+    .metadata-separator {
+        display: none;
+    }
+
+    /* Notes panel adjustments */
+    .app.docked-mode .notes-panel {
+        min-width: 0;
+    }
+
+    /* Editor adjustments. The 22px left padding is the SAME text start as
+       every other mode and width (invariant note in layout.css): the H1-H6
+       fold tabs hang 16px left of the heading text, and the old 10px (or
+       the old docked-only 20px) let them clip against the window edge.
+       Focus mode collapses this padding to the 4px edge gap and re-creates
+       the 22px text start with its own ProseMirror gutter (layout.css), so
+       F11 never shifts text sideways - in narrow docked windows either. */
+    .editor {
+        padding: 8px 10px 8px 22px;
+        font-size: 12px;
+    }
+
+    /* Note title input - same 22px text start as the body above, so the
+       title and the first heading line up on one edge at narrow widths. */
+    .note-title-input {
+        padding: 6px 40px 6px 22px;
+        font-size: 17px;
+    }
+}
+
+
+/* ========================================
+   DOCKED MODE DETAILS
+   ======================================== */
+
+/* Ensure status bar is ALWAYS visible in ALL modes */
+.app .status-bar,
+.app.docked-mode .status-bar,
+.app.show-notes-only .status-bar,
+.app.show-notes-only:not(.docked-mode) .status-bar {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    position: relative !important;
+    bottom: auto !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+}
+
+.app.docked-mode .status-bar {
+    padding: 2px 4px;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+
+.app.docked-mode .metadata-display {
+    gap: 4px;
+    font-size: 9px;
+    width: 100%;
+    justify-content: flex-end;
+    overflow: hidden;
+}
+
+/* Bottom bar - DOCKED MODE */
+/* Pill scrollbar for bottom bar in docked mode - only when actually scrolling */
+.app.docked-mode .bottom-bar::-webkit-scrollbar {
+    height: 4px;
+}
+
+.app.docked-mode .bottom-bar::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.app.docked-mode .bottom-bar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+}
+
+.app.docked-mode .bottom-bar::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.app.docked-mode .bottom-bar::-webkit-scrollbar-thumb:active {
+    background: rgba(255, 255, 255, 0.6);
+}
+
+.app.docked-mode .bottom-bar-left {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    flex-shrink: 0;
+    min-width: max-content;
+}
+
+.app.docked-mode .bottom-bar-right {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+    margin-left: auto;
+    min-width: max-content;
+}
+
+.app.docked-mode .bottom-bar .nav-controls {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.app.docked-mode .bottom-bar .nav-separator {
+    display: none;
+}
+
+.app.docked-mode .bottom-bar-btn {
+    min-width: 24px;
+    height: 24px;
+    padding: 3px;
+    flex-shrink: 0;
+}

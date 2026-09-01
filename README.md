@@ -1,0 +1,252 @@
+# Quick Notes
+
+Quick Notes is a local Windows/Electron note-taking app. It runs as a transparent floating window, can dock to the left or right edge of the screen, and stores notes as individual HTML files on the computer.
+
+**Version:** 3.0.0  
+**Docs refreshed:** 2026-08-30 from the current source tree.
+
+If behavior and documentation ever conflict, treat **source code and tests** as the authority.
+
+## What the App Does
+
+- Creates and edits multiple local notes.
+- Stores each active note as a standalone `.html` file.
+- Provides a floating window and a docked sidebar mode.
+- Lets the docked app reserve screen-edge space through the Windows AppBar API.
+- A pinned floating window stays above the taskbar and Start-menu pop-ups: if you click the taskbar while the note is pinned (including in peek mode), the note automatically re-claims its topmost seat instead of staying hidden behind the taskbar.
+- Supports pinned notes, note search, tag filtering (up to 3 tags per note), Trash, restore, permanent delete, automatic pruning of Trash files older than 35 days, and recovery of corrupted note files (Settings → Note recovery).
+- Supports focus mode, peek mode (the floating window collapses when it loses focus — to its title bar by default, or to a small app-icon square via Settings → Peek Mode → Collapsed Style), typewriter scrolling, font size, font color, and window transparency settings.
+- Saves pasted images under the notes data folder and inserts `file://` image links.
+- Opens note links in the system browser after main-process URL validation (`http` / `https` only).
+- Opens stored note HTML files from the notes list.
+- Creates one dated backup of active notes per day on startup (retries if a previous attempt was incomplete) and keeps the last 10 backup days.
+- Can ask Windows/Electron to hide the docked window from supported screen-capture pipelines.
+
+There is no cloud sync, account system, shared database, or background server.
+
+## Important Runtime Facts
+
+- Single-user, local use only.
+- Active data lives under Electron’s `app.getPath('userData')`, **not** the project folder or installer folder.
+- Settings shows the notes data folder path and can open it in Explorer.
+- The renderer talks to Electron only through the preload bridge: `window.electronAPI`.
+- UI font is **IBM Plex Sans**, self-hosted under `src/fonts` (works fully offline).
+- The Windows installer is **unsigned**, so SmartScreen or antivirus may warn users.
+
+## Editor
+
+The editor is powered by **Tiptap** and **ProseMirror**.
+
+Structural editing (typing, selection, Backspace/Delete/Enter, undo/redo, paragraphs, headings, lists, task lists, tables) is owned by Tiptap/ProseMirror—not custom DOM handlers in the main renderer.
+
+App-specific work around the editor:
+
+- Initialize the Tiptap editor bundle.
+- Load selected note HTML into Tiptap and read `editor.getHTML()` for saving.
+- Debounced saves after updates (1.5 seconds).
+- Toolbar: bold, italic, underline, font color, image, date/time, insert table.
+- Link open, image double-click open, image paste persistence, typewriter scroll (keeps the caret in the upper-middle of the editor, even when typing at the end of a note).
+- Table context menu (native Electron menu suppressed while the custom menu is open).
+- Excel/Sheets paste as editable tables.
+
+Supported features:
+
+- Paragraphs, headings (1–4), bullet/ordered lists, nested task lists.
+- Ticking or unticking a task checkbox saves like any edit but never scrolls the view — no jump to the caret at the end of long notes.
+- Bold, italic, underline, text style, color.
+- Links with autolink and paste support.
+- Editable tables (toolbar insert or paste from spreadsheet). Columns are resizable; long text wraps; the table scrolls horizontally without widening the app. Excel-only styling (formulas, fills, borders, column widths) is not imported.
+- Table text selection via drag or Shift-click; triple-click selects the cell’s text (not the whole note).
+- Images (paste max 10 MB), horizontal rules, typography replacements, placeholder text.
+- Quote blocks (`>` + Space) and code blocks (``` + Space) with charcoal-themed styling; blockquotes show a sidebar rule, code sits on an inset dark panel.
+- Dividers (`---` + Space) always leave a typeable line directly below the rule — the caret lands there ready to type, also in typewriter mode. The rule appears exactly when you press Space (never mid-typing) and adds no stray characters to the next line.
+- Deleting a divider takes one press: **Backspace** at the start of the line below it, or **Delete** at the end of the line above it. You can also click the rule (it highlights blue) and press Delete, or select it with the arrow keys. `---` typed mid-sentence or inside a list stays plain text — only a line that starts with exactly `---` becomes a rule.
+- Collapsible headings (UI-only; collapse state is **not** saved into note HTML and resets when you switch notes, so folds never hide content of another note).
+
+Block-start shortcuts (type at the start of a line, then Space):
+
+| Input | Result |
+|-------|--------|
+| `- ` or `* ` | Bullet list |
+| `1. ` (or other `N. `) | Ordered list with that start number |
+| `[] `, `[ ] `, `[x] `, `[X] ` | Task item |
+| `--- ` | Horizontal rule |
+| `# ` … `#### ` | Headings |
+
+These run inside the Tiptap bundle via commands, not direct DOM mutation from `app.js`.
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+N` | Create a note |
+| `Ctrl+S` | Save now (flush pending debounce) |
+| `Ctrl+D` | Toggle dock / sidebar mode |
+| `Ctrl+F` | Focus search and show the notes list when needed |
+| `Ctrl+B` / `Ctrl+I` / `Ctrl+U` | Bold / italic / underline |
+| `Ctrl+;` | Insert current date and time |
+| `Ctrl+Shift+R` | Reset floating window size; press again within 10 seconds to cycle screen positions (a pause restarts the cycle) |
+| `Ctrl+Shift+T` | Toggle always-on-top (**floating mode only**) |
+| `F11` | Toggle focus mode |
+| `Esc` | Close the topmost UI layer (table context menu → focus-mode quick menu → focus mode → trash preview → dock split drag → help → settings → trash panel → color popup → tag selector) |
+
+The in-app shortcuts reference (the ❓ button) lives inside the **Settings panel header** — it moved off the titlebar because shortcuts are reference material.
+
+## Storage
+
+Data under Electron’s user data directory:
+
+| Path | Contents |
+|------|----------|
+| `<userData>/notes/` | Active note HTML files |
+| `<userData>/notes/Trash/` | Soft-deleted notes |
+| `<userData>/notes/Corrupted/` | Active notes moved aside after parse failure |
+| `<userData>/notes/images/` | Pasted image files |
+| `<userData>/notes/.backup/YYYY-MM-DD/` | Daily backup of active notes (complete only when every active note was copied) |
+| `<userData>/settings.json` | App settings |
+
+Each note is a full HTML document. Metadata (id, title, timestamps, pinned, tags) lives in escaped `note-*` meta tags. Body content is inside `<div class="note-content">…</div>`.
+
+There is **no** JSON database for active notes.
+
+## Storage Reliability
+
+- Renderer saves are debounced (1500 ms) and serialized on one pending-save path (body, title blur, tags, Ctrl+S, delete, close).
+- Edits during an in-flight write stay dirty until the newer content is written; the UI does not show “saved” early.
+- `flushPendingSave()` runs before create/switch/delete and safe app close.
+- Main-process note mutations go through a serial queue.
+- Saves write a temp file, then rename; old files are removed only after a successful new write (including title/filename changes).
+- Delete moves to Trash; Trash older than **35 days** is pruned on load.
+- Close: main sends `prepare-for-close` → renderer flushes saves → `close-ready` → AppBar release if needed → window closes.
+- If close hangs (no answer within ~8s, or you close again while waiting), the app force-exits after a best-effort AppBar release so you are not stuck always-on-top.
+- Settings and backups also use temp-then-rename patterns.
+
+This suits normal single-user use. It does **not** guarantee recovery from hard power loss, OS crash, disk failure, antivirus interference, or manual file deletion.
+
+## Titlebar Overflow (⋮)
+
+The titlebar buttons never shrink or clip — they keep their size, and when the window is too narrow for them all, the right-most buttons collapse into a **⋮ menu** at the right end of the titlebar (just left of the window controls):
+
+- The ⋮ button appears only while at least one button is collapsed, and the menu opens only when you click it.
+- Menu items forward to the real buttons — picking **Settings** opens the settings panel, **Peek Mode** toggles peek, **Resize Window** runs the reset-size cycle — exactly as if you had clicked the button itself.
+- Making the window wider again restores the real buttons and retires the ⋮ automatically.
+- Window controls (minimize / maximize / close) always stay visible and never collapse.
+- At the default floating width (360 px) the three right-most buttons — **Reset Window Size, Settings, Peek Mode** — start collapsed. That is why Peek Mode is turned on via **⋮ → Peek Mode** at this size; the keyboard-first can still reach every control through the menu.
+- Focus mode has its own quick menu (see below); docked mode hides its buttons as before — the ⋮ only manages the floating titlebar.
+
+## Focus Mode and Peek Mode
+
+**Focus mode** (`F11`, the titlebar button, or the ✕ in the title row) hides the titlebar, sidebar, and bottom bars for distraction-free writing; `Esc` or `F11` leaves it. The note title sits in its own row directly above the editor — no gap, the row's bottom border is the divider — flanked by a small **✕** (exit) and a **⋮ quick menu** that mirrors every hidden titlebar control: Typewriter Mode, Peek Mode, Pin on Top, Dock to Edge, Show All Notes, Resize Window, and Settings (toggle entries show a dot when on). The note title keeps the same left-aligned font it has in normal mode (including your Settings font size); a long title clips with an ellipsis so the row never breaks. The editor sits nearly edge-to-edge — just a 4px hair of space on every side — so virtually the whole window is writing space (the value lives in `--focus-mode-edge-gap` in `src/styles/tokens.css`).
+
+**Peek mode** (titlebar chevrons toggle, remembered across restarts) keeps the window out of the way while you work elsewhere:
+
+- About 200 ms after the window loses focus, it collapses to a 44 px title-bar strip.
+- Hovering the strip expands the window again **without** giving it keyboard focus.
+- Hover detection works even over the strip's drag region: the main process polls the real cursor position, so no mouse events are required.
+- Clicking the window pins it open (focused) until focus is lost once more.
+- The window never collapses while docked, maximized/minimized, or while the pointer is inside it.
+- With focus mode active, the collapsed strip shows the **note title** as its bar (same left-aligned font as normal mode; horizontally scrollable when very long). That title is a **drag handle** — grab the strip to move the window. While focus mode and peek are both on, the title cannot be renamed from the strip; rename in normal mode (leave focus mode with `F11`/`Esc` first).
+
+Peek is suspended while docked (the AppBar owns the window geometry there) and its toggle is hidden in the titlebar during docked mode.
+
+Picking a note from the notes list — or closing the notes view with its toggle — opens the editor scrolled to the **end of the note**, so long running notes resume where you left off instead of at the top.
+
+## Docking and Screen-Capture Protection
+
+Docking uses `src/scripts/appbar.ps1` and the Windows AppBar API. Dock operations are serialized so only one register/unregister/reposition runs at a time.
+
+- Dock left or right; width clamped between 200–900 px (default 320).
+- Docked: always-on-top, non-resizable; undock restores floating size, always-on-top preference, and resizability.
+- Display metric changes reposition an existing AppBar (`setpos`); they do not double-register.
+
+**Screen-capture protection** (`hideDockedFromScreenShare`, default on):
+
+- Applies only when docked.
+- Uses `BrowserWindow.setContentProtection(...)`.
+- Best-effort only—test with your actual meeting/capture app before relying on it.
+
+## Build and Run
+
+**Requirements:** Node.js (LTS recommended), npm, Windows for AppBar docking and the NSIS installer.
+
+```powershell
+npm install
+npm start                 # or: npm run dev
+npm run verify            # syntax check + tests + bundles
+npm run build:win         # Windows installer
+```
+
+Installer output:
+
+```text
+dist\Quick Notes Setup 3.0.0.exe
+dist\win-unpacked\Quick Notes.exe
+```
+
+Generated files (do not hand-edit):
+
+- `node_modules/`
+- `dist/`
+- `src/app.bundle.js`
+- `src/tiptap-editor.bundle.js`
+
+Regenerate bundles:
+
+```powershell
+npm run build:assets
+```
+
+## Project Layout
+
+| Path | Role |
+|------|------|
+| `main.js` | Electron composition root: window lifecycle, settings/window IPC, service wiring |
+| `preload.js` | Safe `window.electronAPI` bridge |
+| `src/index.html` | Renderer shell |
+| `src/constants.js` | Defaults, limits, timing, settings normalization (runtime source of truth) |
+| `src/config.template.js` | Documented config snapshot only—not loaded at runtime |
+| `src/ipc-channels.js` | Single IPC channel contract |
+| `src/app.js` | Renderer UI orchestration |
+| `src/tiptap-editor.js` | Tiptap setup and editor adapter |
+| `src/editor/` | Spreadsheet paste + markdown typing shortcuts + typewriter scroll geometry |
+| `src/main/` | Note format/repo, backups, images, settings, dock, bounds, URL policy, queues |
+| `src/renderer/` | Pure helpers: shortcuts, saves, notes list, settings helpers, utils |
+| `src/styles/` | tokens, shell, layout, editor, chrome, responsive |
+| `src/scripts/appbar.ps1` | Windows AppBar helper |
+| `test/` | Node test suite (`node --test`) |
+| `scripts/check-source.js` | Syntax-check maintained JS |
+| `assets/` | App icons |
+| `AGENTS.md` | Coding-agent workflow and safety rules |
+| `TECHNICAL_REFERENCE.md` | Architecture for maintainers |
+| `CONTINUE_ON_NEW_SYSTEM.md` | Minimal-source restore / new laptop setup |
+
+## Current UI Limitations
+
+- Corrupted notes are listed in **Settings → Note recovery** with a per-item Restore button; recovery is unavailable only if the preload bridge fails to load.
+- Main process has `emptyTrash`, but the UI only exposes per-note permanent delete plus age-based pruning (no Empty Trash button).
+
+## Practical Release Checklist
+
+1. `npm run verify`
+2. `npm run build:win`
+3. Install or launch the build
+4. Create a note; exercise headings, lists, tasks, HR, tables
+5. Check Backspace/Delete/Enter around lists; toggle tasks
+6. Paste an image; restart; confirm it remains
+7. Edit and quit quickly; confirm persistence on reopen
+8. Delete → restore from Trash; permanent-delete a trash item
+9. Open Settings → open data folder
+10. Dock/undock on the target display
+11. If using screen-share hide, test in the real capture app
+
+## Maintenance Rules
+
+- Verify from source before trusting docs.
+- Filesystem and Electron only in the main process; narrow preload bridge.
+- IPC names only in `src/ipc-channels.js`.
+- Note HTML format in `note-format.js`; file mutations in `note-repository.js`.
+- Tiptap owns structural editing; keep renderer editor integration thin.
+- Prefer delegated listeners for dynamic lists.
+- Never hand-edit generated bundles.
+- Run `npm run verify` before and after maintained-source changes.
+- When behavior changes, update **README.md** and **TECHNICAL_REFERENCE.md** in the same change.

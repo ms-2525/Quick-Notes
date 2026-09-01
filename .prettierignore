@@ -1,0 +1,5 @@
+node_modules/
+dist/
+src/app.bundle.js
+src/tiptap-editor.bundle.js
+package-lock.json

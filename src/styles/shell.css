@@ -1,0 +1,103 @@
+.app.docked-mode #sidebar-toggle-btn {
+    display: flex !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    z-index: 100;
+}
+
+*,
+*::before,
+*::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+    font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+}
+
+.app {
+    width: 100%;
+    height: 100vh;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    border-radius: 0;
+    border: var(--window-border-width) solid var(--border);
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45), 0 1px 4px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+    box-sizing: border-box;
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+/* Active window: brighter frame so focus is obvious on charcoal */
+.app.window-focused,
+.app.docked-mode.window-focused {
+    border-width: 2px;
+    border-color: var(--window-border-active);
+    box-shadow:
+        inset 0 0 0 1px var(--window-border-active-inset),
+        0 0 14px var(--window-border-active-glow),
+        0 4px 24px rgba(0, 0, 0, 0.45);
+}
+
+.titlebar {
+    position: relative;
+    z-index: 20;
+    -webkit-app-region: drag;
+}
+
+.titlebar-btn,
+.titlebar-btn *,
+.titlebar button,
+.titlebar button *,
+.win-controls,
+.settings-panel,
+.help-panel,
+.new-note-btn,
+.setting-input,
+.stepper-btn,
+.note-delete-btn,
+.editor,
+.dock-splitter {
+    -webkit-app-region: no-drag !important;
+}
+
+.titlebar-drag {
+    -webkit-app-region: drag;
+}
+
+/* Peek Mode + Focus Mode: the note title becomes the collapsed strip's bar
+   and a window drag handle — grabbing it must move the window, never start
+   a rename (app.js toggles .peek-title-handle; see applyPeekTitleHandle).
+   The row's ⋮/✕ buttons stay clickable; the counter covers the input's
+   right padding so there is no dead spot in the grab area. */
+.app.peek-title-handle .note-title-input,
+.app.peek-title-handle #title-char-counter {
+    -webkit-app-region: drag;
+}
+
+.app.peek-title-handle .note-title-input {
+    cursor: move;
+}
+
+.app.peek-title-handle .focus-menu-btn,
+.app.peek-title-handle .focus-mode-exit-btn {
+    -webkit-app-region: no-drag;
+}
+
+.app.docked-mode {
+    border-radius: 0;
+    border: var(--window-border-width) solid var(--border);
+    padding: 0;
+}

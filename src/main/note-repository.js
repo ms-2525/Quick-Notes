@@ -1,0 +1,307 @@
+const path = require('path');
+const fs = require('fs/promises');
+const {
+    createNoteHtml,
+    parseNoteHtml,
+    sanitizeFilename
+} = require('./note-format.js');
+const {
+    fileExists,
+    findNoteFileById,
+    getUniqueFilename
+} = require('./file-utils.js');
+const { isPathInsideDirectory } = require('./image-path-policy.js');
+
+// "File in use" error family on Windows: antivirus, cloud sync and the search
+// indexer can hold a note file briefly while it is being written. Retrying
+// these keeps a save from being lost to a lock that clears within moments.
+const TRANSIENT_SAVE_ERROR_CODES = new Set(['EPERM', 'EBUSY', 'EACCES', 'EDEADLK']);
+const DEFAULT_SAVE_RETRY_DELAYS_MS = [150, 400];
+
+function isTransientSaveError(error) {
+    return Boolean(error) && TRANSIENT_SAVE_ERROR_CODES.has(error.code);
+}
+
+/**
+ * Runs one fs step, retrying the transient "file in use" errors with short
+ * pauses. Permanent errors (and exhausted retries) propagate immediately.
+ */
+async function withTransientSaveRetry(operation, delaysMs) {
+    for (let attempt = 0; ; attempt += 1) {
+        try {
+            return await operation();
+        } catch (error) {
+            if (attempt >= delaysMs.length || !isTransientSaveError(error)) {
+                throw error;
+            }
+            await new Promise(resolve => setTimeout(resolve, delaysMs[attempt]));
+        }
+    }
+}
+
+/**
+ * Restrict restore-corrupted to a single basename under the corrupted folder.
+ * Rejects absolute paths, parent segments, and empty names.
+ */
+function safeCorruptedBasename(filename) {
+    if (typeof filename !== 'string' || !filename.trim()) {
+        return null;
+    }
+    const base = path.basename(filename.trim());
+    if (!base || base === '.' || base === '..') {
+        return null;
+    }
+    // Reject names that still look path-like after basename (defensive).
+    if (base.includes('/') || base.includes('\\') || base.includes('..')) {
+        return null;
+    }
+    if (!base.toLowerCase().endsWith('.html')) {
+        return null;
+    }
+    return base;
+}
+
+function createNoteRepository({
+    notesDir,
+    trashDir,
+    corruptedDir,
+    enqueue,
+    // Injectable fs for tests; defaults to the real fs/promises module.
+    fsPromises = fs,
+    // Pauses (ms) between transient-failure retries. Empty array disables.
+    saveRetryDelaysMs = DEFAULT_SAVE_RETRY_DELAYS_MS,
+}) {
+    async function loadNotes() {
+        const notes = [];
+        const corrupted = [];
+        let files;
+        try {
+            files = await fs.readdir(notesDir);
+        } catch {
+            return { notes, corrupted };
+        }
+
+        for (const filename of files) {
+            if (!filename.toLowerCase().endsWith('.html') || filename.startsWith('.')) continue;
+            const filepath = path.join(notesDir, filename);
+            try {
+                const stats = await fs.stat(filepath);
+                if (stats.isDirectory()) continue;
+                const result = parseNoteHtml(await fs.readFile(filepath, 'utf8'), filename);
+                if (result.success && result.note) {
+                    notes.push(result.note);
+                } else {
+                    const uniqueName = await getUniqueFilename(corruptedDir, filename);
+                    await fs.rename(filepath, path.join(corruptedDir, uniqueName));
+                    corrupted.push({ originalName: filename, newName: uniqueName, error: result.error });
+                }
+            } catch (error) {
+                console.error('Failed to load note file:', filename, error);
+            }
+        }
+        return { notes, corrupted };
+    }
+
+    function saveNote(note) {
+        return enqueue(async () => {
+            let tempPath = null;
+            try {
+                if (!note?.id) return { success: false, error: 'Invalid note data' };
+                let filename = sanitizeFilename(note.title);
+                const existing = await findNoteFileById(notesDir, note.id).catch(() => null);
+                const requestedPath = path.join(notesDir, filename);
+                if ((existing && existing.filename !== filename && await fileExists(requestedPath))
+                    || (!existing && await fileExists(requestedPath))) {
+                    filename = await getUniqueFilename(notesDir, filename);
+                }
+
+                const finalPath = path.join(notesDir, filename);
+                tempPath = `${finalPath}.tmp`;
+                await withTransientSaveRetry(
+                    () => fsPromises.writeFile(tempPath, createNoteHtml({ ...note, filename }), 'utf8'),
+                    saveRetryDelaysMs
+                );
+                await withTransientSaveRetry(
+                    () => fsPromises.rename(tempPath, finalPath),
+                    saveRetryDelaysMs
+                );
+                tempPath = null;
+
+                if (existing && existing.filename !== filename) {
+                    await fsPromises.unlink(existing.filepath).catch(error => {
+                        console.error('Failed to remove replaced note file:', error);
+                    });
+                }
+                return { success: true, filename };
+            } catch (error) {
+                if (tempPath) await fsPromises.unlink(tempPath).catch(() => {});
+                return { success: false, error: error.message };
+            }
+        });
+    }
+
+    function deleteNote(noteId) {
+        return enqueue(async () => {
+            try {
+                const match = await findNoteFileById(notesDir, noteId);
+                if (!match) return { success: false, error: 'Note not found' };
+                const trashName = await getUniqueFilename(trashDir, match.filename);
+                await fs.rename(match.filepath, path.join(trashDir, trashName));
+                return { success: true, trashName };
+            } catch (error) {
+                return { success: false, error: error.message };
+            }
+        });
+    }
+
+    function restoreNote(noteId) {
+        return enqueue(async () => {
+            try {
+                const match = await findNoteFileById(trashDir, noteId);
+                if (!match) return { success: false, error: 'Note not found in trash' };
+                const restoredName = await getUniqueFilename(notesDir, match.filename);
+                await fs.rename(match.filepath, path.join(notesDir, restoredName));
+                return { success: true, restoredName };
+            } catch (error) {
+                return { success: false, error: error.message };
+            }
+        });
+    }
+
+    async function loadCorrupted() {
+        try {
+            const notes = [];
+            for (const filename of await fs.readdir(corruptedDir)) {
+                if (!filename.endsWith('.html')) continue;
+                const filepath = path.join(corruptedDir, filename);
+                try {
+                    const stats = await fs.stat(filepath);
+                    if (stats.isDirectory()) continue;
+                    const result = parseNoteHtml(await fs.readFile(filepath, 'utf8'), filename, true);
+                    notes.push({
+                        filename,
+                        size: stats.size,
+                        modified: stats.mtime,
+                        recovered: result.success,
+                        error: result.success ? null : result.error
+                    });
+                } catch (error) {
+                    console.error('Failed to read corrupted note:', filename, error);
+                }
+            }
+            return notes;
+        } catch {
+            return [];
+        }
+    }
+
+    function restoreCorrupted(filename) {
+        return enqueue(async () => {
+            try {
+                const safeName = safeCorruptedBasename(filename);
+                if (!safeName) {
+                    return { success: false, error: 'Invalid corrupted filename' };
+                }
+
+                const corruptedPath = path.join(corruptedDir, safeName);
+                if (!isPathInsideDirectory(corruptedPath, corruptedDir)) {
+                    return { success: false, error: 'Invalid corrupted filename' };
+                }
+                if (!await fileExists(corruptedPath)) {
+                    return { success: false, error: 'File not found in corrupted folder' };
+                }
+                const result = parseNoteHtml(await fs.readFile(corruptedPath, 'utf8'), safeName, true);
+                if (!result.success) {
+                    return { success: false, error: 'Could not parse file even with recovery' };
+                }
+
+                const restoredName = await getUniqueFilename(notesDir, safeName);
+                const restoredPath = path.join(notesDir, restoredName);
+                const noteId = Date.now();
+                const tempPath = `${restoredPath}.tmp`;
+                await fs.writeFile(tempPath, createNoteHtml({
+                    ...result.note,
+                    id: noteId,
+                    updatedAt: new Date().toISOString()
+                }), 'utf8');
+                await fs.rename(tempPath, restoredPath);
+                await fs.unlink(corruptedPath);
+                return { success: true, noteId, filename: restoredName };
+            } catch (error) {
+                return { success: false, error: error.message };
+            }
+        });
+    }
+
+    async function loadTrash() {
+        try {
+            const notes = [];
+            for (const filename of await fs.readdir(trashDir)) {
+                if (!filename.endsWith('.html')) continue;
+                const filepath = path.join(trashDir, filename);
+                try {
+                    const stats = await fs.stat(filepath);
+                    if (stats.isDirectory()) continue;
+                    const result = parseNoteHtml(await fs.readFile(filepath, 'utf8'), filename);
+                    if (result.success && result.note) {
+                        result.note.deletedAt = stats.mtime.toISOString();
+                        notes.push(result.note);
+                    }
+                } catch (error) {
+                    console.error('Failed to read trash note:', filename, error);
+                }
+            }
+            return notes;
+        } catch {
+            return [];
+        }
+    }
+
+    function permanentDelete(noteId) {
+        return enqueue(async () => {
+            try {
+                const match = await findNoteFileById(trashDir, noteId);
+                if (!match) return { success: false, error: 'Note not found' };
+                await fs.unlink(match.filepath);
+                return { success: true, deletedFile: match.filename };
+            } catch (error) {
+                return { success: false, error: error.message };
+            }
+        });
+    }
+
+    function emptyTrash() {
+        return enqueue(async () => {
+            try {
+                let count = 0;
+                for (const filename of await fs.readdir(trashDir)) {
+                    if (!filename.endsWith('.html')) continue;
+                    try {
+                        await fs.unlink(path.join(trashDir, filename));
+                        count += 1;
+                    } catch (error) {
+                        console.error('Failed to delete trash file:', filename, error);
+                    }
+                }
+                return { success: true, count };
+            } catch (error) {
+                return { success: false, error: error.message };
+            }
+        });
+    }
+
+    return {
+        deleteNote,
+        emptyTrash,
+        findActiveNote: noteId => findNoteFileById(notesDir, noteId),
+        loadCorrupted,
+        loadNotes,
+        loadTrash,
+        permanentDelete,
+        restoreCorrupted,
+        restoreNote,
+        saveNote
+    };
+}
+
+module.exports = { createNoteRepository, safeCorruptedBasename };

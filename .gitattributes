@@ -1,0 +1,8 @@
+# Store text files with normalized line endings in the repository,
+# and check them out appropriately for each operating system.
+* text=auto
+
+# Ensure binary files are never altered by Git
+*.png binary
+*.ico binary
+*.woff2 binary

@@ -1,0 +1,586 @@
+/* ========================================
+   EDITOR AREA
+   ======================================== */
+.editor-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-width: 0;
+}
+
+.app.trash-preview .note-title-input {
+    color: #ff6b6b !important;
+    opacity: 1;
+}
+
+.app.trash-preview .note-title-wrapper {
+    border-bottom-color: rgba(255, 107, 107, 0.45);
+}
+
+.app.trash-preview .note-title-wrapper:focus-within {
+    border-bottom-color: rgba(255, 107, 107, 0.7);
+}
+
+.app.trash-preview .editor {
+    border: 2px solid rgba(255, 107, 107, 0.4) !important;
+    border-radius: var(--radius-md);
+    background: rgba(255, 107, 107, 0.03);
+}
+
+.editor {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    padding: 16px 22px 18px;
+    border: none;
+    outline: none;
+    resize: none;
+    /* Slightly lighter writing surface than the title band */
+    background: rgba(255, 255, 255, 0.015);
+    color: var(--text);
+    font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.75;
+    caret-color: var(--accent);
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    position: relative;
+}
+
+.editor.read-only {
+    caret-color: transparent;
+    cursor: default;
+}
+
+.editor .ProseMirror {
+    min-height: 100%;
+    outline: none;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.editor .ProseMirror > *:first-child {
+    margin-top: 0;
+}
+
+.editor .ProseMirror > *:last-child {
+    margin-bottom: 0;
+}
+
+.editor .ProseMirror p {
+    margin: 0.35em 0;
+}
+
+.editor .ProseMirror p.is-empty-node:first-child::before {
+    content: attr(data-placeholder);
+    color: var(--text-muted);
+    opacity: 0.55;
+    float: left;
+    height: 0;
+    pointer-events: none;
+    white-space: pre-wrap;
+    font-size: 12px;
+}
+
+/* Rich Text Styles — clearer hierarchy on charcoal */
+.editor h1,
+.editor h2,
+.editor h3,
+.editor h4 {
+    margin-top: 0.9em;
+    margin-bottom: 0.35em;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-heading);
+    letter-spacing: -0.01em;
+}
+
+.editor h1 {
+    font-size: 1.65em;
+    font-weight: 700;
+}
+
+.editor h2 {
+    font-size: 1.4em;
+    font-weight: 600;
+}
+
+.editor h3 {
+    font-size: 1.2em;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.editor h4 {
+    font-size: 1.08em;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.editor ul,
+.editor ol {
+    margin: 0.55em 0;
+    padding-left: 1.5em;
+}
+
+.editor li {
+    margin: 0.28em 0;
+}
+
+.editor ul[data-type="taskList"] {
+    list-style: none;
+    padding-left: 0;
+}
+
+.editor ul[data-type="taskList"] li[data-checked] {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+}
+
+.editor ul[data-type="taskList"] li[data-checked] > label {
+    flex: 0 0 auto;
+    /* Centre the 14px checkbox on the first text line box (line-height 1.75).
+       Scaled in em so the alignment holds when the user changes the font size.
+       The label is a flex box on purpose: as a normal block it inherits the
+       1.75 line-height strut, and the inline input sits baseline-aligned in
+       that taller box — pushing the checkbox ~3px off the text centre. */
+    display: flex;
+    align-items: center;
+    margin-top: calc((1.75em - 14px) / 2);
+    user-select: none;
+}
+
+.editor ul[data-type="taskList"] li[data-checked] > label input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.editor ul[data-type="taskList"] li[data-checked] > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.editor ul[data-type="taskList"] li[data-checked] > div > p {
+    /* Task item paragraphs must not add vertical margins inside the flex row:
+       the extra ~5px pushed every task line below its checkbox. */
+    margin: 0;
+}
+
+.editor ul[data-type="taskList"] li[data-checked="true"] > div {
+    color: var(--text-muted);
+    text-decoration: line-through;
+    opacity: 0.7;
+}
+
+.editor hr {
+    border: none;
+    border-top: 1.2px solid var(--divider);
+    margin: 1.1em 0;
+}
+
+/* Selected divider — clicked or keyboard-selected rules glow with the accent
+   so the selection is visible and the Backspace/Delete that follows feels
+   connected to it. */
+.editor hr.ProseMirror-selectednode {
+    border-top-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.editor b,
+.editor strong {
+    font-weight: 700;
+    color: inherit;
+}
+
+.editor i,
+.editor em {
+    font-style: italic;
+}
+
+.editor u {
+    text-decoration: underline;
+    text-decoration-color: var(--accent);
+}
+
+/* Blockquotes — quiet indented quote with a sidebar rule (like Notion) */
+.editor blockquote {
+    margin: 0.55em 0;
+    padding: 0.1em 0 0.1em 0.9em;
+    border-left: 3px solid var(--border-strong);
+    color: var(--text-secondary);
+}
+
+/* Code blocks — inset dark panel so code reads as code on charcoal */
+.editor pre {
+    margin: 0.55em 0;
+    padding: 0.6em 0.8em;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+    font-size: 0.92em;
+    line-height: 1.55;
+    white-space: pre-wrap;
+}
+
+/* Inline code — subtle pill */
+.editor code {
+    font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+    font-size: 0.92em;
+    background: rgba(255, 255, 255, 0.07);
+    border-radius: var(--radius-sm);
+    padding: 0.1em 0.35em;
+}
+
+/* Code inside a code block: the pre panel already separates it */
+.editor pre code {
+    background: none;
+    padding: 0;
+    border-radius: 0;
+    font-size: inherit;
+}
+
+/* Links */
+.editor a {
+    color: var(--accent);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.editor a:hover {
+    opacity: 0.8;
+}
+
+.editor img {
+    max-width: 100%;
+    border-radius: 4px;
+    cursor: zoom-in;
+}
+
+/* Pasted spreadsheet tables remain editable and scroll horizontally when needed. */
+.editor .tableWrapper {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    margin: 0.8em 0;
+    user-select: text;
+    -webkit-user-select: text;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.25) rgba(255, 255, 255, 0.05);
+}
+
+.editor table {
+    width: 100%;
+    min-width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.editor th,
+.editor td {
+    position: relative; /* required for .column-resize-handle placement */
+    box-sizing: border-box;
+    min-width: 80px;
+    padding: 3px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    vertical-align: top;
+    text-align: left;
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.editor th p,
+.editor td p {
+    margin: 0;
+}
+
+.editor th {
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.editor .selectedCell:after {
+    background: rgba(var(--accent-rgb), 0.18);
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+}
+
+/*
+ * prosemirror-tables column resize (handles are pointer-events: none;
+ * drag is owned by the plugin via edge hit-testing + resize-cursor).
+ */
+.editor .column-resize-handle {
+    position: absolute;
+    right: -2px;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    z-index: 20;
+    background-color: rgba(var(--accent-rgb), 0.85);
+    pointer-events: none;
+}
+
+/* ProseMirror adds this class while the pointer is over a column boundary. */
+.editor .ProseMirror.resize-cursor {
+    cursor: ew-resize;
+    cursor: col-resize;
+}
+
+.editor .ProseMirror.resize-cursor * {
+    cursor: ew-resize;
+    cursor: col-resize;
+}
+
+.editor .tableWrapper::-webkit-scrollbar {
+    height: 6px;
+}
+
+.editor .tableWrapper::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.editor .tableWrapper::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background-clip: content-box;
+}
+
+.editor .tableWrapper::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.editor .tableWrapper::-webkit-scrollbar-thumb:active {
+    background: rgba(255, 255, 255, 0.6);
+}
+
+.table-context-menu {
+    position: fixed;
+    min-width: 190px;
+    padding: 5px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-popup);
+    z-index: 10000;
+}
+
+.table-context-menu[hidden] {
+    display: none !important;
+}
+
+.table-context-menu button {
+    display: block;
+    width: 100%;
+    padding: 7px 10px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.table-context-menu button:hover,
+.table-context-menu button:focus-visible {
+    outline: none;
+    background: var(--bg-hover);
+}
+
+.table-context-menu button.destructive {
+    color: #ff8a8a;
+}
+
+.table-context-menu-divider {
+    height: 1px;
+    margin: 4px 5px;
+    background: var(--border);
+}
+
+/* Modern pill scrollbar for editor - whitish style */
+.editor::-webkit-scrollbar {
+    width: 6px;
+}
+
+.editor::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
+}
+
+.editor::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background-clip: content-box;
+}
+
+.editor::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.45);
+}
+
+.editor::-webkit-scrollbar-thumb:active {
+    background: rgba(255, 255, 255, 0.6);
+}
+
+.editor h1,
+.editor h2,
+.editor h3,
+.editor h4,
+.editor h5,
+.editor h6 {
+    position: relative;
+    cursor: pointer;
+    /* Don't disable user-select for the whole header, user might want to copy text */
+}
+
+/* Modern toggle using H1-H4 labels */
+.editor h1::before,
+.editor h2::before,
+.editor h3::before,
+.editor h4::before,
+.editor h5::before,
+.editor h6::before {
+    /* The Hover Box (Upright) */
+    content: '';
+    position: absolute;
+    left: -16px;
+    /* Centered between text and window border */
+    top: 50%;
+    transform: translateY(-50%);
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    background: transparent;
+    transition: background 0.2s ease;
+    cursor: pointer;
+    z-index: 1;
+}
+
+/* Level indicator labels instead of chevron */
+.editor h1::after,
+.editor h2::after,
+.editor h3::after,
+.editor h4::after,
+.editor h5::after,
+.editor h6::after {
+    position: absolute;
+    left: -16px;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    font-size: 9px;
+    font-weight: 700;
+    font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    transform: translateY(-50%);
+    transform-origin: center center;
+    transition: color 0.2s, opacity 0.2s;
+    cursor: pointer;
+    z-index: 2;
+    pointer-events: none;
+    letter-spacing: -0.3px;
+}
+
+/* Level-specific labels */
+.editor h1::after {
+    content: 'H1';
+}
+
+.editor h2::after {
+    content: 'H2';
+}
+
+.editor h3::after {
+    content: 'H3';
+}
+
+.editor h4::after {
+    content: 'H4';
+}
+
+.editor h5::after {
+    content: 'H5';
+}
+
+.editor h6::after {
+    content: 'H6';
+}
+
+/* Hover effects */
+.editor h1:hover::before,
+.editor h2:hover::before,
+.editor h3:hover::before,
+.editor h4:hover::before,
+.editor h5:hover::before,
+.editor h6:hover::before {
+    background: var(--bg-hover);
+}
+
+.editor h1:hover::after,
+.editor h2:hover::after,
+.editor h3:hover::after,
+.editor h4:hover::after,
+.editor h5:hover::after,
+.editor h6:hover::after {
+    color: var(--text);
+}
+
+/* Visual indicator for collapsed headings - highlighted toggle box */
+.editor h1.collapsed::before,
+.editor h2.collapsed::before,
+.editor h3.collapsed::before,
+.editor h4.collapsed::before,
+.editor h5.collapsed::before,
+.editor h6.collapsed::before {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+}
+
+.editor h1.collapsed::after,
+.editor h2.collapsed::after,
+.editor h3.collapsed::after,
+.editor h4.collapsed::after,
+.editor h5.collapsed::after,
+.editor h6.collapsed::after {
+    color: var(--accent);
+}
+
+/* Collapsed content hidden */
+.editor .heading-hidden {
+    display: none !important;
+}
+
+body.dock-split-dragging {
+    user-select: none;
+    cursor: row-resize;
+}
+
+/* Hide inner spin buttons in input[type="number"] */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}

@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'">
+    <title>Quick Notes</title>
+    <link rel="stylesheet" href="styles/fonts.css">
+    <link rel="stylesheet" href="styles/tokens.css">
+    <link rel="stylesheet" href="styles/shell.css">
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <!-- The entire app wrapper -->
+    <div id="app" class="app">
+
+        <!-- ================================
+             CUSTOM TITLEBAR
+             The drag region + window controls
+             ================================ -->
+        <div id="titlebar" class="titlebar">
+            <!-- Left: Sidebar/Pin toggle button -->
+            <button id="sidebar-toggle-btn" class="titlebar-btn sidebar-btn" title="Pin to screen edge (Sidebar Mode) - Ctrl+D">
+                <!-- Sidebar Right icon -->
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM21 19h-5V5h5v14z"/>
+                </svg>
+            </button>
+            <button id="notes-view-btn" class="titlebar-btn sidebar-btn" title="Show all notes (Ctrl+F)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z" />
+                </svg>
+            </button>
+            <button id="floating-top-toggle-btn" class="titlebar-btn sidebar-btn" title="Always on top (Ctrl+Shift+T)">
+                <!-- Push Pin icon (diagonal) -->
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                   <path d="M16 9V4l1 0c0.55 0 1-.45 1-1s-.45-1-1-1H7C6.45 2 6 2.45 6 3s.45 1 1 1l1 0v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/>
+                </svg>
+            </button>
+            <button id="typewriter-toggle-btn" class="titlebar-btn sidebar-btn" title="Typewriter Mode">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 12H4V7h16v10zM6 10h2v2H6v-2zm0 4h2v2H6v-2zm4-4h2v2h-2v-2zm0 4h2v2h-2v-2zm4-4h2v2h-2v-2zm0 4h4v2h-4v-2zm2-4h2v2h-2v-2z"/>
+                </svg>
+            </button>
+            <button id="focus-toggle-btn" class="titlebar-btn sidebar-btn" title="Focus Mode (F11)" aria-label="Focus Mode (F11)" aria-pressed="false">
+                <!-- Center-focus icon -->
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M5 15H3v4c0 1.1.9 2 2 2h4v-2H5v-4zM5 5h4V3H5c-1.1 0-2 .9-2 2v4h2V5zm14-2h-4v2h4v4h2V5c0-1.1-.9-2-2-2zm0 16h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4zM12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/>
+                </svg>
+            </button>
+            <button id="peek-toggle-btn" class="titlebar-btn sidebar-btn" title="Peek Mode" aria-label="Peek Mode: collapse to the title bar when the window loses focus" aria-pressed="false">
+                <!-- Collapse chevrons icon -->
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M7.41 18.59 8.83 20 12 16.83 15.17 20l1.41-1.41L12 14l-4.59 4.59zm9.18-13.18L15.17 4 12 7.17 8.83 4 7.41 5.41 12 10l4.59-4.59z"/>
+                </svg>
+            </button>
+            <button id="settings-btn" class="titlebar-btn sidebar-btn" title="Settings">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path
+                        d="M19.14 12.94a7.76 7.76 0 0 0 .05-.94 7.76 7.76 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.26 7.26 0 0 0-1.63-.94L14.4 2.8a.49.49 0 0 0-.49-.4h-3.82a.49.49 0 0 0-.49.4L9.23 5.32c-.58.22-1.12.53-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.69 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.76 7.76 0 0 0-.05.94 7.76 7.76 0 0 0 .05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.41 1.05.73 1.63.94l.37 2.52a.49.49 0 0 0 .49.4h3.82a.49.49 0 0 0 .49-.4l.37-2.52c.58-.22 1.12-.53 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" />
+                </svg>
+            </button>
+            <button id="reset-size-btn-titlebar" class="titlebar-btn sidebar-btn" title="Reset Window Size (Ctrl+Shift+R)">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M20 3h-8c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 10h-8V5h8v8zm-4-6h-2v2h2V7z M4 21h10v-2H4V7H2v12c0 1.1.9 2 2 2z"/>
+                </svg>
+            </button>
+
+            <!-- Middle: Note title (draggable area) -->
+            <div id="titlebar-drag" class="titlebar-drag">
+                <!-- Title removed as requested -->
+            </div>
+
+            <!-- Save indicator - title attribute is updated dynamically by JS -->
+            <div id="save-indicator" class="save-indicator" title="All changes saved">
+                <span class="save-dot" id="save-dot"></span>
+            </div>
+
+            <!-- Overflow (⋮): buttons keep their default size; when the
+                 titlebar is too narrow the right-most buttons collapse into
+                 the popup at the bottom of this file instead of shrinking.
+                 Window controls (minimize/maximize/close) always stay out. -->
+            <button id="titlebar-overflow-btn" class="titlebar-btn titlebar-overflow-btn" title="More controls" aria-label="More titlebar controls" aria-haspopup="menu" aria-expanded="false">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="12" cy="5" r="1.8"/>
+                    <circle cx="12" cy="12" r="1.8"/>
+                    <circle cx="12" cy="19" r="1.8"/>
+                </svg>
+            </button>
+
+            <!-- Right: Window controls -->
+            <div class="win-controls">
+                <button id="minimize-btn" class="titlebar-btn win-btn" title="Minimize">
+                    <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
+                        <rect x="0" y="4.5" width="10" height="1" />
+                    </svg>
+                </button>
+                <button id="maximize-btn" class="titlebar-btn win-btn" title="Maximize/Restore">
+                    <!-- Maximize icon: single square -->
+                    <svg id="maximize-icon" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2">
+                        <rect x="0.5" y="0.5" width="9" height="9" rx="0.5" />
+                    </svg>
+                    <!-- Restore icon: overlapping windows style -->
+                    <svg id="restore-icon" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2" style="display: none;">
+                        <path d="M2.5 2.5V1.5C2.5 1 3 0.5 3.5 0.5H8.5C9 0.5 9.5 1 9.5 1.5V6.5C9.5 7 9 7.5 8.5 7.5H7.5" />
+                        <rect x="0.5" y="2.5" width="7" height="7" rx="0.5" />
+                    </svg>
+                </button>
+                <button id="close-btn" class="titlebar-btn win-btn close-btn" title="Close">
+                    <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
+                        <line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1.2" />
+                        <line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1.2" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- PEEK ICON ("App icon" peek collapsed style) -->
+        <!-- When Peek Mode sits collapsed with the "App Icon" collapsed
+             style, the window shrinks to a small square (PEEK_ICON_SIZE in
+             constants.js) and ONLY this element is visible — no title bar,
+             no Focus Mode title strip (layout.css hides every other child).
+             Hidden by default: settings-helpers toggles .peek-style-icon
+             from the peekStyle setting; the main process owns .peek-collapsed.
+             The whole icon is a window drag handle; hover-expand over it
+             still works because the main process polls the OS cursor (drag
+             regions never deliver DOM events). -->
+        <div id="peek-icon" class="peek-icon" aria-hidden="true">
+            <!-- Inline replica of the Quick Notes app icon
+                 (assets/sticky-notes.ico): blue note face, charcoal title
+                 band, pin, ink lines, folded corner. -->
+            <svg viewBox="0 0 64 64" width="100%" height="100%" focusable="false">
+                <defs>
+                    <linearGradient id="peek-icon-face" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#85b0db" />
+                        <stop offset="1" stop-color="#4a78a8" />
+                    </linearGradient>
+                </defs>
+                <rect width="64" height="64" rx="7" fill="url(#peek-icon-face)" />
+                <path d="M7 0h57v15H7a7 7 0 0 1-7-7V7a7 7 0 0 1 7-7z" fill="#262628" />
+                <circle cx="32" cy="7.5" r="3.4" fill="#ececec" />
+                <circle cx="32" cy="7.5" r="1.5" fill="#4a78a8" />
+                <rect x="8" y="23" width="48" height="5.6" rx="2.8" fill="#2d2d2f" />
+                <rect x="8" y="32.5" width="48" height="5.6" rx="2.8" fill="#2d2d2f" />
+                <rect x="8" y="42" width="48" height="5.6" rx="2.8" fill="#2d2d2f" />
+                <rect x="8" y="51.5" width="28" height="5.6" rx="2.8" fill="#2d2d2f" />
+                <path d="M64 46v11a7 7 0 0 1-7 7H46z" fill="#a9c8e6" />
+            </svg>
+        </div>
+
+        <!-- SETTINGS PANEL -->
+        <div id="settings-panel" class="settings-panel" aria-hidden="true">
+            <div class="settings-panel-header">
+                <span>Settings</span>
+                <!-- Keyboard shortcuts moved here from the titlebar: they are
+                     reference material, so they live inside Settings. -->
+                <button id="help-btn" class="settings-help-btn" title="Keyboard Shortcuts" aria-label="Keyboard Shortcuts">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/>
+                    </svg>
+                </button>
+            </div>
+            
+            <div class="settings-section-title">Editor</div>
+            <label class="setting-row setting-row-inline" for="typewriter-mode-toggle">
+                <span>Typewriter Mode</span>
+                <div class="toggle-switch">
+                    <input type="checkbox" id="typewriter-mode-toggle" class="toggle-input">
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                </div>
+            </label>
+
+            <div class="settings-section-title">Appearance</div>
+            <label class="setting-row" for="transparency-input">
+                <span>Transparency (0-100)</span>
+                <div class="setting-number-wrap">
+                    <input id="transparency-input" class="setting-input" type="number" min="0" max="100" step="5">
+                    <div class="stepper-controls">
+                        <button id="transparency-step-up" class="stepper-btn" type="button" aria-label="Increase transparency">&#9652;</button>
+                        <button id="transparency-step-down" class="stepper-btn" type="button" aria-label="Decrease transparency">&#9662;</button>
+                    </div>
+                </div>
+            </label>
+
+            <div class="settings-section-title">Docking</div>
+            <label class="setting-row" for="dock-width-input">
+                <span>Dock Width (px)</span>
+                <div class="setting-number-wrap">
+                    <input id="dock-width-input" class="setting-input" type="number" min="200" max="900" step="10">
+                    <div class="stepper-controls">
+                        <button id="dock-width-step-up" class="stepper-btn" type="button" aria-label="Increase dock width">&#9652;</button>
+                        <button id="dock-width-step-down" class="stepper-btn" type="button" aria-label="Decrease dock width">&#9662;</button>
+                    </div>
+                </div>
+            </label>
+            <label class="setting-row" for="dock-side-select">
+                <span>Dock Side</span>
+                <select id="dock-side-select" class="setting-input">
+                    <option value="right">Right</option>
+                    <option value="left">Left</option>
+                </select>
+            </label>
+            <label class="setting-row setting-row-inline" for="hide-docked-from-screen-share-toggle">
+                <span>Hide Docked App from Screen Sharing</span>
+                <div class="toggle-switch">
+                    <input type="checkbox" id="hide-docked-from-screen-share-toggle" class="toggle-input">
+                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                </div>
+            </label>
+
+            <div class="settings-section-title">Peek Mode</div>
+            <label class="setting-row" for="peek-style-select">
+                <span>Collapsed Style</span>
+                <select id="peek-style-select" class="setting-input">
+                    <option value="strip">Title Strip</option>
+                    <option value="icon">App Icon</option>
+                </select>
+            </label>
+
+            <div class="settings-section-title">Font Size</div>
+            <label class="setting-row" for="default-font-size-input">
+                <span>Default Font Size (px)</span>
+                <div class="setting-number-wrap">
+                    <input id="default-font-size-input" class="setting-input" type="number" min="10" max="32" step="1">
+                    <div class="stepper-controls">
+                        <button id="default-font-size-step-up" class="stepper-btn" type="button" aria-label="Increase default font size">&#9652;</button>
+                        <button id="default-font-size-step-down" class="stepper-btn" type="button" aria-label="Decrease default font size">&#9662;</button>
+                    </div>
+                </div>
+            </label>
+
+            <div class="settings-section-title">Window Defaults</div>
+            <label class="setting-row" for="default-width-input">
+                <span>Default Width (px)</span>
+                <div class="setting-number-wrap">
+                    <input id="default-width-input" class="setting-input" type="number" min="200" max="2000" step="10">
+                </div>
+            </label>
+            <label class="setting-row" for="default-height-input">
+                <span>Default Height (px)</span>
+                <div class="setting-number-wrap">
+                    <input id="default-height-input" class="setting-input" type="number" min="320" max="2000" step="10">
+                </div>
+            </label>
+
+            <div class="settings-section-title">Data Storage</div>
+            <div class="setting-row data-location-row">
+                <span>Notes & Settings Location:</span>
+                <div id="data-location-path" class="data-location-path">Loading...</div>
+                <button id="open-data-folder-btn" class="setting-btn">Open Folder</button>
+            </div>
+            <div class="setting-row data-location-row">
+                <span>Last daily backup:</span>
+                <div id="backup-status" class="data-location-path backup-status">Checking...</div>
+                <small class="setting-hint">One complete backup per day is created automatically. Incomplete runs are retried on the next launch.</small>
+            </div>
+
+            <div class="settings-section-title">Note recovery</div>
+            <div class="setting-row maintenance-row">
+                <div class="maintenance-info">
+                    <span>Corrupted notes</span>
+                    <small>Note files that could not be loaded are kept here. Restore brings them back into your notes list.</small>
+                </div>
+                <div id="corrupted-list" class="corrupted-list" aria-live="polite">
+                    <div class="corrupted-empty">Checking...</div>
+                </div>
+            </div>
+
+            <div class="settings-section-title">Maintenance</div>
+            <div class="setting-row maintenance-row">
+                <div class="maintenance-info">
+                    <span>Cleanup Orphaned Images</span>
+                    <small>Remove unused images that are no longer referenced in any note</small>
+                </div>
+                <button id="cleanup-images-btn" class="setting-btn">Clean Up</button>
+            </div>
+            <div id="cleanup-result" class="cleanup-result hidden"></div>
+        </div>
+
+        <!-- ================================
+             HELP PANEL
+             ================================ -->
+        <div id="help-panel" class="help-panel" aria-hidden="true">
+            <div class="help-panel-header">
+                <span>Keyboard Shortcuts</span>
+                <button id="close-help-btn" class="help-close-btn" aria-label="Close help">&times;</button>
+            </div>
+            <div class="help-content">
+                <div class="help-section">
+                    <h3>Notes</h3>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>N</kbd> <span>New note</span></div>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>S</kbd> <span>Save note now</span></div>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>D</kbd> <span>Toggle dock mode</span></div>
+                </div>
+                <div class="help-section">
+                    <h3>Formatting</h3>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>B</kbd> <span>Bold text</span></div>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>I</kbd> <span>Italic text</span></div>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>U</kbd> <span>Underline text</span></div>
+                </div>
+                <div class="help-section">
+                    <h3>Typing shortcuts (line start + Space)</h3>
+                    <div class="help-item"><kbd>-</kbd> or <kbd>*</kbd> <span>Bullet list</span></div>
+                    <div class="help-item"><kbd>1.</kbd> <span>Numbered list</span></div>
+                    <div class="help-item"><kbd>[]</kbd> <span>Checkbox</span></div>
+                    <div class="help-item"><kbd>#</kbd> … <kbd>####</kbd> <span>Heading</span></div>
+                    <div class="help-item"><kbd>---</kbd> <span>Divider</span></div>
+                    <div class="help-item"><kbd>&gt;</kbd> <span>Quote block</span></div>
+                    <div class="help-item"><kbd>```</kbd> <span>Code block</span></div>
+                    <div class="help-item"><span>Tables: bottom-bar button, paste from Excel/Sheets, right‑click cell for rows/columns</span></div>
+                </div>
+                <div class="help-section">
+                    <h3>View</h3>
+                    <div class="help-item"><kbd>F11</kbd> <span>Focus mode (distraction-free)</span></div>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>F</kbd> <span>Focus search</span></div>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd> <span>Toggle always on top</span></div>
+                </div>
+                <div class="help-section">
+                    <h3>General</h3>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>R</kbd> <span>Reset window size</span></div>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>;</kbd> <span>Insert date/time</span></div>
+                    <div class="help-item"><kbd>Escape</kbd> <span>Close panels / exit trash preview</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================================
+             MAIN LAYOUT
+             ================================ -->
+        <div class="main-layout">
+
+            <!-- SIDEBAR NOTES PANEL
+                 Hidden in normal mode, shown in sidebar mode
+                 Contains: list of notes + new note button -->
+            <div id="notes-panel" class="notes-panel">
+                <div class="notes-panel-header">
+                    <span>My Notes (<span id="notes-count">0</span>)</span>
+                    <div class="notes-header-actions">
+                        <div class="tag-filter-container">
+                            <button id="tag-filter-btn" class="tag-filter-btn" title="Filter by tag">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/>
+                                    <circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none"/>
+                                </svg>
+                                <span>Tags</span>
+                            </button>
+                            <div id="tag-filter-dropdown" class="tag-filter-dropdown">
+                                <!-- Tags populated by JS -->
+                            </div>
+                        </div>
+                        <button id="trash-btn" class="notes-header-btn trash-btn" title="Trash">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M3 6h18"/>
+                                <path d="M8 6V4h8v2"/>
+                                <path d="M6 6l1 14h10l1-14"/>
+                                <path d="M10 11v6"/>
+                                <path d="M14 11v6"/>
+                            </svg>
+                        </button>
+                        <button id="new-note-btn" class="new-note-btn" title="New Note (Ctrl+N)">+ New</button>
+                    </div>
+                </div>
+                <div class="search-box-container">
+                    <input type="text" id="search-input" class="search-input" placeholder="Search notes..." autocomplete="off">
+                </div>
+                <ul id="notes-list" class="notes-list">
+                    <!-- Notes populated by app.js -->
+                </ul>
+                <div id="trash-panel" class="trash-panel" aria-hidden="true">
+                    <div class="trash-panel-header">
+                        <span>Trash</span>
+                        <button id="close-trash-btn" class="trash-close-btn" aria-label="Close trash">&times;</button>
+                    </div>
+                    <div id="trash-list" class="trash-list"></div>
+                </div>
+            </div>
+
+            <!-- EDITOR AREA -->
+            <div class="editor-area">
+                <div class="note-title-wrapper">
+                    <input id="note-title-input" class="note-title-input" type="text" placeholder="Note Title" maxlength="120" title="Characters \\ / : * ? &quot; &lt; &gt; | are not allowed in filenames">
+                    <span id="title-char-counter" class="title-char-counter">0/120</span>
+                    <!-- Focus Mode title-row controls. The quick menu mirrors
+                         every titlebar button (the real titlebar is hidden in
+                         Focus Mode); both buttons only show in Focus Mode. -->
+                    <button id="focus-menu-btn" class="focus-menu-btn" title="Quick controls" aria-label="Quick controls" aria-haspopup="menu">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                            <circle cx="12" cy="5" r="1.8"/>
+                            <circle cx="12" cy="12" r="1.8"/>
+                            <circle cx="12" cy="19" r="1.8"/>
+                        </svg>
+                    </button>
+                    <button id="focus-mode-exit-btn" class="focus-mode-exit-btn" title="Exit Focus Mode (F11 or ESC)" style="display: none;" aria-label="Exit Focus Mode">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+                <div id="editor" class="editor"
+                    placeholder="Start typing…&#10;&#10;Type at the start of a line, then Space:&#10;-  or *   bullet list&#10;1.         numbered list&#10;[]         checkbox&#10;# ## ###   headings&#10;---        divider&#10;&#10;Ctrl+B / Ctrl+I / Ctrl+U  bold / italic / underline&#10;Ctrl+S  save · Ctrl+;  date/time&#10;Tables: toolbar button or paste from Excel/Sheets"></div>
+            </div>
+            <div id="dock-splitter" class="dock-splitter" aria-hidden="true"></div>
+
+        </div>
+
+        <!-- STATUS BAR -->
+        <div id="status-bar" class="status-bar">
+            <div id="metadata-display" class="metadata-display">
+                <span id="meta-chars">0 chars</span>
+                <span id="meta-chars-dot" class="metadata-dot" title="0 chars" style="display: none;"></span>
+                <span class="metadata-separator">|</span>
+                <span id="meta-created">Created: -</span>
+                <span id="meta-created-dot" class="metadata-dot" title="Created: -" style="display: none;"></span>
+                <span class="metadata-separator">|</span>
+                <span id="meta-updated">Updated: -</span>
+                <span id="meta-updated-dot" class="metadata-dot" title="Updated: -" style="display: none;"></span>
+            </div>
+        </div>
+
+        <!-- BOTTOM BAR -->
+        <div class="bottom-bar">
+            <div class="bottom-bar-left">
+                <!-- Font Color Button -->
+                <div class="font-color-container">
+                    <button id="font-color-toggle-btn" class="bottom-bar-btn" title="Font Color">
+                        <span class="font-icon-a">A</span>
+                        <span id="current-color-indicator" class="color-indicator"></span>
+                    </button>
+                </div>
+                
+                <div class="font-size-controls">
+                    <button id="font-size-down-btn" class="bottom-bar-btn" title="Decrease Font Size">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M19 13H5v-2h14v2z"/>
+                        </svg>
+                    </button>
+                    <span id="font-size-display" class="font-size-display">13</span>
+                    <button id="font-size-up-btn" class="bottom-bar-btn" title="Increase Font Size">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <button id="insert-table-btn" class="bottom-bar-btn" title="Insert table (3×3) — right-click cells to add rows/columns">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="3" width="18" height="18" rx="2"/>
+                        <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
+                    </svg>
+                </button>
+
+                <!-- Tag Selector Button -->
+                <div class="tag-selector-container">
+                    <button id="tag-selector-btn" class="bottom-bar-btn tag-selector-btn" title="Add tags (max 3)">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/>
+                            <circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none"/>
+                        </svg>
+                        <span id="selected-tags-display" class="selected-tags-mini"></span>
+                    </button>
+                </div>
+                
+                <!-- Font Menu Button (removed) -->
+            </div>
+            <div class="bottom-bar-right">
+                <div class="nav-controls">
+                    <div class="nav-separator"></div>
+                    <button id="prev-note-btn" class="bottom-bar-btn" title="Previous Note">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/>
+                        </svg>
+                    </button>
+                    <button id="next-note-btn" class="bottom-bar-btn" title="Next Note">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/>
+                        </svg>
+                    </button>
+                    <button id="new-note-bottom-btn" class="bottom-bar-btn" title="New Note (Ctrl+N)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+                        </svg>
+                    </button>
+                    <button id="collapse-notes-btn" class="bottom-bar-btn" title="Collapse/Expand Notes" style="display: none;">
+                        <svg class="collapse-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
+                        </svg>
+                    </button>
+                </div>
+                <button id="reset-size-btn-bottom" class="bottom-bar-btn" title="Reset Window Size (Ctrl+Shift+R)">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M20 3h-8c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 10h-8V5h8v8zm-4-6h-2v2h2V7z M4 21h10v-2H4V7H2v12c0 1.1.9 2 2 2z"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Popups - positioned absolutely within app container -->
+        <div id="color-palette-popup" class="color-palette-popup" hidden>
+            <button class="color-btn" data-color="#ffffff" title="White" aria-label="White color" style="background-color: #ffffff;"></button>
+            <button class="color-btn" data-color="#ffff00" title="Yellow" aria-label="Yellow color" style="background-color: #ffff00;"></button>
+            <button class="color-btn" data-color="#ff5555" title="Red" aria-label="Red color" style="background-color: #ff5555;"></button>
+            <button class="color-btn" data-color="#55ff55" title="Green" aria-label="Green color" style="background-color: #55ff55;"></button>
+            <button class="color-btn" data-color="#5555ff" title="Blue" aria-label="Blue color" style="background-color: #5555ff;"></button>
+            <button class="color-btn" data-color="#000000" title="Black" aria-label="Black color" style="background-color: #000000; border: 1px solid #444;"></button>
+        </div>
+
+        <div id="tag-selector-dropdown" class="tag-selector-dropdown" hidden>
+            <div class="tag-selector-header">
+                <span>Tags (max 3)</span>
+                <span id="tag-count" class="tag-count">0/3</span>
+            </div>
+            <div id="tag-selector-list" class="tag-selector-list">
+                <!-- Existing tags populated here -->
+            </div>
+            <div class="tag-selector-create">
+                <input type="text" id="new-tag-input" class="new-tag-input" placeholder="New tag..." maxlength="20">
+                <button id="add-new-tag-btn" class="add-new-tag-btn">Add</button>
+            </div>
+        </div>
+
+        <div id="table-context-menu" class="table-context-menu" role="menu" aria-label="Table options" hidden>
+            <button type="button" role="menuitem" data-table-action="addRowBefore">Insert row above</button>
+            <button type="button" role="menuitem" data-table-action="addRowAfter">Insert row below</button>
+            <button type="button" role="menuitem" data-table-action="deleteRow" class="destructive">Delete row</button>
+            <div class="table-context-menu-divider" role="separator"></div>
+            <button type="button" role="menuitem" data-table-action="addColumnBefore">Insert column before</button>
+            <button type="button" role="menuitem" data-table-action="addColumnAfter">Insert column after</button>
+            <button type="button" role="menuitem" data-table-action="deleteColumn" class="destructive">Delete column</button>
+            <div class="table-context-menu-divider" role="separator"></div>
+            <button type="button" role="menuitem" data-table-action="deleteTable" class="destructive">Delete table</button>
+        </div>
+
+        <!-- Focus Mode quick menu: mirrors every titlebar control. Items
+             forward clicks to the original (hidden) titlebar buttons, so each
+             action still has exactly one implementation. -->
+        <div id="focus-menu-popup" class="focus-menu-popup" role="menu" aria-label="Quick controls" hidden>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#typewriter-toggle-btn" data-toggle-target="#typewriter-toggle-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 12H4V7h16v10zM6 10h2v2H6v-2zm0 4h2v2H6v-2zm4-4h2v2h-2v-2zm0 4h2v2h-2v-2zm4-4h2v2h-2v-2zm0 4h4v2h-4v-2zm2-4h2v2h-2v-2z"/></svg>
+                <span>Typewriter Mode</span>
+                <span class="focus-menu-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#peek-toggle-btn" data-toggle-target="#peek-toggle-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 18.59 8.83 20 12 16.83 15.17 20l1.41-1.41L12 14l-4.59 4.59zm9.18-13.18L15.17 4 12 7.17 8.83 4 7.41 5.41 12 10l4.59-4.59z"/></svg>
+                <span>Peek Mode</span>
+                <span class="focus-menu-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#floating-top-toggle-btn" data-toggle-target="#floating-top-toggle-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 9V4l1 0c0.55 0 1-.45 1-1s-.45-1-1-1H7C6.45 2 6 2.45 6 3s.45 1 1 1l1 0v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>
+                <span>Pin on Top</span>
+                <span class="focus-menu-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#sidebar-toggle-btn" data-toggle-target="#sidebar-toggle-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM21 19h-5V5h5v14z"/></svg>
+                <span>Dock to Edge</span>
+                <span class="focus-menu-dot" aria-hidden="true"></span>
+            </button>
+            <div class="focus-menu-divider" role="separator"></div>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#notes-view-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z"/></svg>
+                <span>Show All Notes</span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#reset-size-btn-titlebar">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 3h-8c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 10h-8V5h8v8zm-4-6h-2v2h2V7z M4 21h10v-2H4V7H2v12c0 1.1.9 2 2 2z"/></svg>
+                <span>Resize Window</span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#settings-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.76 7.76 0 0 0 .05-.94 7.76 7.76 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.26 7.26 0 0 0-1.63-.94L14.4 2.8a.49.49 0 0 0-.49-.4h-3.82a.49.49 0 0 0-.49.4L9.23 5.32c-.58.22-1.12.53-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.69 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.76 7.76 0 0 0-.05.94 7.76 7.76 0 0 0 .05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.41 1.05.73 1.63.94l.37 2.52a.49.49 0 0 0 .49.4h3.82a.49.49 0 0 0 .49-.4l.37-2.52c.58-.22 1.12-.53 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+                <span>Settings</span>
+            </button>
+        </div>
+
+        <!-- Titlebar overflow menu: hosts the buttons that no longer fit the
+             titlebar at their default size. Same forwarding pattern as the
+             Focus Mode quick menu — item clicks go to the real (collapsed)
+             titlebar buttons, so every action keeps one implementation. -->
+        <div id="titlebar-overflow-popup" class="focus-menu-popup titlebar-overflow-popup" role="menu" aria-label="More titlebar controls" hidden>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#sidebar-toggle-btn" data-toggle-target="#sidebar-toggle-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM21 19h-5V5h5v14z"/></svg>
+                <span>Dock to Edge</span>
+                <span class="focus-menu-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#notes-view-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z" /></svg>
+                <span>Show All Notes</span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#floating-top-toggle-btn" data-toggle-target="#floating-top-toggle-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 9V4l1 0c0.55 0 1-.45 1-1s-.45-1-1-1H7C6.45 2 6 2.45 6 3s.45 1 1 1l1 0v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>
+                <span>Pin on Top</span>
+                <span class="focus-menu-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#typewriter-toggle-btn" data-toggle-target="#typewriter-toggle-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 12H4V7h16v10zM6 10h2v2H6v-2zm0 4h2v2H6v-2zm4-4h2v2h-2v-2zm0 4h2v2h-2v-2zm4-4h2v2h-2v-2zm0 4h4v2h-4v-2zm2-4h2v2h-2v-2z"/></svg>
+                <span>Typewriter Mode</span>
+                <span class="focus-menu-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#focus-toggle-btn" data-toggle-target="#focus-toggle-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M5 15H3v4c0 1.1.9 2 2 2h4v-2H5v-4zM5 5h4V3H5c-1.1 0-2 .9-2 2v4h2V5zm14-2h-4v2h4v4h2V5c0-1.1-.9-2-2-2zm0 16h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4zM12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
+                <span>Focus Mode</span>
+                <span class="focus-menu-dot" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#peek-toggle-btn" data-toggle-target="#peek-toggle-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 18.59 8.83 20 12 16.83 15.17 20l1.41-1.41L12 14l-4.59 4.59zm9.18-13.18L15.17 4 12 7.17 8.83 4 7.41 5.41 12 10l4.59-4.59z"/></svg>
+                <span>Peek Mode</span>
+                <span class="focus-menu-dot" aria-hidden="true"></span>
+            </button>
+            <div class="focus-menu-divider" role="separator"></div>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#settings-btn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.76 7.76 0 0 0 .05-.94 7.76 7.76 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.26 7.26 0 0 0-1.63-.94L14.4 2.8a.49.49 0 0 0-.49-.4h-3.82a.49.49 0 0 0-.49.4L9.23 5.32c-.58.22-1.12.53-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.69 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.76 7.76 0 0 0-.05.94 7.76 7.76 0 0 0 .05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.41 1.05.73 1.63.94l.37 2.52a.49.49 0 0 0 .49.4h3.82a.49.49 0 0 0 .49-.4l.37-2.52c.58-.22 1.12-.53 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+                <span>Settings</span>
+            </button>
+            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#reset-size-btn-titlebar">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 3h-8c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 10h-8V5h8v8zm-4-6h-2v2h2V7z M4 21h10v-2H4V7H2v12c0 1.1.9 2 2 2z"/></svg>
+                <span>Resize Window</span>
+            </button>
+        </div>
+
+    </div>
+
+    <script src="constants.js"></script>
+    <script src="tiptap-editor.bundle.js"></script>
+    <script src="app.bundle.js"></script>
+</body>
+
+</html>

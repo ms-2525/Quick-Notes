@@ -1,0 +1,15 @@
+node_modules/
+dist/
+src/tiptap-editor.bundle.js
+src/app.bundle.js
+
+test-results/
+playwright-report/
+
+
+# Local AI working notes and skill definitions (not part of the app)
+.scratch/
+clarify-vague-features/
+
+# Local design-reference screenshot (not app code)
+2026-07-24_00-36-25-851_msedge_Grimoire_Notes_Editor_-_Dark_Mode_by_Erik_Isidore_.png

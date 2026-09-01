@@ -1,0 +1,347 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createPeekService } = require('../src/main/peek-service.js');
+
+const CONSTANTS = {
+    PEEK_COLLAPSED_HEIGHT: 44,
+    PEEK_ICON_SIZE: 44,
+    MIN_FLOATING_WIDTH: 200,
+    MIN_FLOATING_HEIGHT: 320,
+    TIMING: { PEEK_COLLAPSE_DELAY_MS: 10 },
+};
+
+const WORK_AREA = { x: 0, y: 0, width: 1920, height: 1040 };
+
+function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Minimal BrowserWindow double covering everything the service touches. */
+function fakeWindow({ focused = true, maximized = false, minimized = false } = {}) {
+    const bounds = { x: 100, y: 100, width: 360, height: 500 };
+    const win = {
+        focused,
+        maximized,
+        minimized,
+        isDestroyed: () => false,
+        isFocused: () => win.focused,
+        isMaximized: () => win.maximized,
+        isMinimized: () => win.minimized,
+        getBounds: () => ({ ...bounds }),
+        // Frameless window: content bounds match the window bounds (the
+        // service polls the cursor against these).
+        getContentBounds: () => ({ ...bounds }),
+        setBounds: (next) => Object.assign(bounds, next),
+        setMinimumSize: () => {},
+    };
+    return win;
+}
+
+function makeService({ win, peekOn = true, docked = false, screenApi, peekStyle } = {}) {
+    win = win || fakeWindow();
+    // Mutable fakes so tests can model "settings changed" / "dock engaged"
+    // after the service was created — mirroring the real update flow.
+    const settings = { peekMode: peekOn };
+    if (peekStyle) settings.peekStyle = peekStyle;
+    const flags = { docked };
+    const events = [];
+    const service = createPeekService({
+        getWindow: () => win,
+        getSettings: () => settings,
+        isDocked: () => flags.docked,
+        getConstants: () => CONSTANTS,
+        screenApi: screenApi || { getDisplayMatching: () => ({ workArea: WORK_AREA }) },
+        onStateChange: (collapsed) => events.push(collapsed),
+    });
+    return { win, service, events, settings, flags };
+}
+
+test('blur collapses to the strip after the grace delay', async () => {
+    const { win, service, events } = makeService();
+    win.focused = false;
+    service.handleWindowBlur();
+    assert.equal(service.getState().collapsed, false, 'not collapsed before the delay');
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+    assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 360, height: 44 });
+    assert.deepEqual(events, [true]);
+});
+
+test('regaining focus before the delay cancels the collapse', async () => {
+    const { win, service, events } = makeService();
+    win.focused = false;
+    service.handleWindowBlur();
+    win.focused = true;
+    service.handleWindowFocus();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, false);
+    assert.deepEqual(events, []);
+});
+
+test('hover expands the collapsed strip without focusing the window', async () => {
+    const { win, service, events } = makeService();
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+
+    service.handlePointerEnter();
+    assert.equal(service.getState().collapsed, false);
+    assert.equal(win.focused, false, 'hover-expand must not steal focus');
+    assert.equal(win.getBounds().height, 500);
+    assert.deepEqual(events, [true, false]);
+});
+
+test('pointer leaving an unfocused window collapses it again', async () => {
+    const { win, service } = makeService();
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(40);
+    service.handlePointerEnter();
+    service.handlePointerLeave();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+});
+
+test('a click pins the window open until focus is lost', async () => {
+    const { win, service, events } = makeService();
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(40);
+
+    service.handlePointerEnter(); // hover-expand
+    win.focused = true;           // the user clicked → window focused
+    service.handlePointerLeave(); // mouse leaves, but the window is pinned by focus
+    await sleep(40);
+    assert.equal(service.getState().collapsed, false);
+
+    win.focused = false;          // focus lost → collapses again
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+    assert.deepEqual(events, [true, false, true]);
+});
+
+test('pointer inside the window prevents the post-blur collapse', async () => {
+    const { win, service, events } = makeService();
+    service.handlePointerEnter(); // pointer is over the window
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, false);
+    assert.deepEqual(events, []);
+});
+
+test('peek disabled: blur does nothing', async () => {
+    const win = fakeWindow({ focused: false });
+    const { service } = makeService({ win, peekOn: false });
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, false);
+});
+
+test('docked: blur never collapses and a peeked strip is force-expanded on dock', async () => {
+    const win = fakeWindow({ focused: false });
+    const { service } = makeService({ win, docked: true });
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, false);
+
+    // Collapsed while floating, then the dock engages while peeked.
+    const second = makeService();
+    second.win.focused = false;
+    second.service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(second.service.getState().collapsed, true);
+    second.flags.docked = true; // the dock engages while the strip is showing
+    second.service.handleDockChanged();
+    assert.equal(second.service.getState().collapsed, false);
+    assert.equal(second.win.getBounds().height, 500);
+    assert.deepEqual(second.events, [true, false]);
+});
+
+test('maximized and minimized windows are never collapsed', async () => {
+    const maxWin = fakeWindow({ focused: false, maximized: true });
+    const { service: maxService } = makeService({ win: maxWin });
+    maxService.handleWindowBlur();
+    await sleep(40);
+    assert.equal(maxService.getState().collapsed, false);
+
+    const minWin = fakeWindow({ focused: false, minimized: true });
+    const { service: minService } = makeService({ win: minWin });
+    minService.handleWindowBlur();
+    await sleep(40);
+    assert.equal(minService.getState().collapsed, false);
+});
+
+test('disabling peek while collapsed expands immediately', async () => {
+    const { win, service, events, settings } = makeService();
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+
+    settings.peekMode = false; // settings updated, then main calls setMode()
+    service.setMode();
+    assert.equal(service.getState().collapsed, false);
+    assert.equal(win.getBounds().height, 500);
+    assert.deepEqual(events, [true, false]);
+});
+
+// ---- OS-cursor polling (drag-region hover + leave grace) ----
+
+// Returns a screen double. `cursor` is captured by reference: tests move the
+// "cursor" by mutating the object (cursor.x = …), not by reassigning.
+function fakeScreenApi(cursor) {
+    return {
+        getDisplayMatching: () => ({ workArea: WORK_AREA }),
+        getCursorScreenPoint: () => cursor,
+    };
+}
+
+test('OS cursor over the collapsed strip expands it (drag-region hover)', async () => {
+    const win = fakeWindow({ focused: false });
+    // (200, 120) sits over the strip (y 100-144 collapsed) and over the
+    // expanded window — like a real pointer parked on the titlebar.
+    const { service, events } = makeService({ win, screenApi: fakeScreenApi({ x: 200, y: 120 }) });
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+
+    service.pollPointer();
+    assert.equal(service.getState().collapsed, false, 'poll expands the strip');
+    assert.equal(win.focused, false, 'hover-expand must not steal focus');
+    assert.equal(win.getBounds().height, 500);
+    assert.deepEqual(service.getState().pointer.os, true);
+    assert.deepEqual(events, [true, false]);
+});
+
+test('OS cursor leaving schedules the collapse', async () => {
+    const win = fakeWindow({ focused: false });
+    // The fake api closes over this object — moving the cursor means
+    // mutating it (see fakeScreenApi).
+    const cursor = { x: 200, y: 120 };
+    const { service } = makeService({ win, screenApi: fakeScreenApi(cursor) });
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+
+    service.pollPointer(); // inside → expand
+    assert.equal(service.getState().collapsed, false);
+
+    cursor.x = 2000; // real pointer leaves the window
+    cursor.y = 2000;
+    service.pollPointer();
+    assert.equal(service.getState().collapsed, false, 'grace runs before collapse');
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+});
+
+test('a bogus DOM leave is ignored while the OS cursor is inside', async () => {
+    const win = fakeWindow({ focused: false });
+    const { service } = makeService({ win, screenApi: fakeScreenApi({ x: 200, y: 120 }) });
+    service.handleWindowBlur();
+    await sleep(40);
+    service.pollPointer(); // real cursor over the strip → expand
+    assert.equal(service.getState().collapsed, false);
+
+    // The pointer crosses a drag region: the DOM fires a bogus mouseleave…
+    service.handlePointerLeave();
+    assert.equal(service.getState().collapsed, false, 'OS feed keeps it open');
+    await sleep(40);
+    assert.equal(service.getState().collapsed, false, 'still open after the grace');
+});
+
+test('DOM re-entry inside the grace window cancels the collapse', async () => {
+    const win = fakeWindow({ focused: false });
+    const { service } = makeService({ win });
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+
+    service.handlePointerEnter(); // hover-expand
+    service.handlePointerLeave(); // schedules the collapse
+    service.handlePointerEnter(); // pointer re-enters before the grace fires
+    await sleep(40);
+    assert.equal(service.getState().collapsed, false);
+});
+
+test('poll without a cursor API leaves the pointer state untouched', () => {
+    const win = fakeWindow({ focused: false });
+    const { service } = makeService({ win }); // screenApi lacks getCursorScreenPoint
+    service.handlePointerEnter();
+    service.pollPointer();
+    assert.deepEqual(service.getState().pointer, { dom: true, os: false });
+    assert.equal(service.getState().collapsed, false);
+});
+
+test('icon style collapses to a small square and lowers the minimum size', async () => {
+    const win = fakeWindow({ focused: false });
+    const minSizes = [];
+    const originalSetMinimumSize = win.setMinimumSize;
+    win.setMinimumSize = (w, h) => {
+        minSizes.push([w, h]);
+        originalSetMinimumSize(w, h);
+    };
+    const { service } = makeService({ win, peekStyle: 'icon' });
+
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.equal(service.getState().collapsed, true);
+    assert.equal(service.getState().style, 'icon');
+    assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 44, height: 44 });
+    assert.deepEqual(minSizes[0], [44, 44], 'collapsed minimums allow the icon square');
+});
+
+test('icon style expands back to the saved size and floating minimums', async () => {
+    const win = fakeWindow({ focused: false });
+    const minSizes = [];
+    const originalSetMinimumSize = win.setMinimumSize;
+    win.setMinimumSize = (w, h) => {
+        minSizes.push([w, h]);
+        originalSetMinimumSize(w, h);
+    };
+    const { service } = makeService({ win, peekStyle: 'icon' });
+
+    service.handleWindowBlur();
+    await sleep(40);
+    service.handlePointerEnter();
+
+    assert.equal(win.focused, false, 'hover-expand must not steal focus');
+    assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 360, height: 500 });
+    assert.deepEqual(minSizes[1], [200, 320], 'expand restores the floating minimums');
+});
+
+test('switching the collapsed style while collapsed re-shapes immediately', async () => {
+    const win = fakeWindow({ focused: false });
+    const { service, settings } = makeService({ win });
+
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 360, height: 44 });
+
+    // Real flow: settings.json changes → main calls peekService.setMode().
+    settings.peekStyle = 'icon';
+    service.setMode();
+    assert.equal(service.getState().collapsed, true, 'stays collapsed through the flip');
+    assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 44, height: 44 });
+
+    settings.peekStyle = 'strip';
+    service.setMode();
+    assert.equal(service.getState().collapsed, true, 'still collapsed');
+    assert.deepEqual(
+        win.getBounds(),
+        { x: 100, y: 100, width: 360, height: 44 },
+        'the rebuilt strip keeps its full pre-collapse width'
+    );
+});
+
+test('a missing peekStyle falls back to the title strip', async () => {
+    const win = fakeWindow({ focused: false });
+    const { service } = makeService({ win });
+    assert.equal(service.getState().style, 'strip');
+    service.handleWindowBlur();
+    await sleep(40);
+    assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 360, height: 44 });
+});
+

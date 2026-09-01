@@ -1,0 +1,41 @@
+{
+  "root": true,
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2022": true
+  },
+  "parserOptions": {
+    "ecmaVersion": "latest",
+    "sourceType": "script"
+  },
+  "extends": ["eslint:recommended", "prettier"],
+  "ignorePatterns": [
+    "node_modules/",
+    "dist/",
+    "src/app.bundle.js",
+    "src/tiptap-editor.bundle.js"
+  ],
+  "overrides": [
+    {
+      "files": ["src/tiptap-editor.js"],
+      "parserOptions": {
+        "sourceType": "module"
+      }
+    },
+    {
+      "files": ["test/**/*.js"],
+      "env": {
+        "node": true
+      }
+    }
+  ],
+  "rules": {
+    "no-unused-vars": ["warn", { "argsIgnorePattern": "^_", "caughtErrorsIgnorePattern": "^_" }],
+    "no-console": "off",
+    "eqeqeq": ["error", "always", { "null": "ignore" }],
+    "curly": ["error", "all"],
+    "prefer-const": "warn",
+    "no-var": "error"
+  }
+}

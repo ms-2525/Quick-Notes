@@ -1,0 +1,527 @@
+# Quick Notes Technical Reference
+
+Architecture and implementation notes for engineers and coding agents.  
+Operator-facing product behavior lives in **README.md**.
+
+**Version:** 3.0.0  
+**Docs refreshed:** 2026-08-30 from the current source tree.
+
+Do not assume this document stays correct after code changes. Verify source and tests first; update this file when behavior changes.
+
+---
+
+## Stack
+
+| Piece | Choice |
+|-------|--------|
+| Shell | Electron 34 |
+| Packaging | electron-builder 25 (NSIS, unsigned) |
+| Renderer | Vanilla JS (no React/Vue/Svelte) |
+| Editor | Tiptap 3 + ProseMirror |
+| Bundling | esbuild → `app.bundle.js`, `tiptap-editor.bundle.js` |
+| Tests | Node built-in `node:test` |
+| Dock | Windows AppBar via `src/scripts/appbar.ps1` |
+
+No cloud backend. No local database engine. Active notes are HTML files.
+
+---
+
+## Build Scripts
+
+From `package.json`:
+
+| Script | Behavior |
+|--------|----------|
+| `build:editor` | `tiptap-editor.js` → `tiptap-editor.bundle.js` (IIFE) |
+| `build:renderer` | `app.js` → `app.bundle.js` (IIFE) |
+| `build:assets` | Both bundles |
+| `check` | `scripts/check-source.js` (`node --check` on maintained JS) |
+| `test` | `node --test` |
+| `verify` | check + test + build:assets |
+| `start` / `dev` | `pre*` runs `build:assets`, then `electron .` |
+| `build` / `build:win` / `dist` | electron-builder (win NSIS); `pre*` rebuilds assets |
+
+Runtime requires the generated bundles. Packaged app includes Tiptap inside `tiptap-editor.bundle.js`, so production does not `require` Tiptap packages at runtime.
+
+Electron Builder `files`: `main.js`, `preload.js`, `src/**/*` (explicitly excludes nesting `node_modules`/`dist` in that list).  
+`asarUnpack`: `src/scripts/*.ps1` so AppBar can run outside asar.
+
+**Generated / non-source:** `node_modules/`, `dist/`, `src/app.bundle.js`, `src/tiptap-editor.bundle.js` (also listed in `.gitignore`).
+
+---
+
+## Process Boundaries
+
+### Main process (`main.js` + `src/main/*`)
+
+`main.js` owns:
+
+- Single-instance lock
+- BrowserWindow creation/lifecycle and spellcheck context menu
+- Directory creation and image-folder migration
+- Window lifecycle wiring for safe/force close (logic in `safe-close.js`)
+- Settings state + serialized settings updates
+- Screen-capture protection
+- Window controls and composition of services
+- Peek mode collapse/expand wiring (state machine in `peek-service.js`; collapsed geometry in `peek-layout.js` — a title-bar strip or, with the `peekStyle: "icon"` setting, a small app-icon square)
+- Peek strip title drag handle: with peek + focus mode on (and not docked), `applyPeekTitleHandle` makes the note title a read-only window drag handle (`.peek-title-handle` in `shell.css`); re-decided on settings, focus-mode and dock changes
+- Always-on-top wiring: pins with the strong Windows topmost level (`ALWAYS_ON_TOP_LEVEL`, `'screen-saver'`) and re-claims the seat on blur/focus/restore (state machine in `always-on-top-service.js`), so a taskbar click or Start-menu flyout cannot leave a pinned window buried; no-ops while docked (the AppBar owns the z-order) or minimized
+- IPC registration (declarative handlers + some direct handlers using shared constants)
+- Shell open for data folder, notes, URLs, images
+
+Services under `src/main/`:
+
+| Module | Responsibility |
+|--------|----------------|
+| `note-format.js` | Note HTML serialize/parse (meta + content extractors) |
+| `note-repository.js` | Active / Trash / Corrupted file operations |
+| `backup-service.js` | Daily backup create / exists / retention cleanup |
+| `image-service.js` | Image save, open (path-restricted), orphan cleanup |
+| `settings-store.js` | settings.json load/save (temp + rename) |
+| `dock-service.js` | AppBar dock/undock/reposition/unregister |
+| `dock-layout.js` | Pure dock/floating geometry |
+| `window-bounds.js` | Floating placement and resize bounds |
+| `peek-layout.js` | Pure peek geometry: collapsed/expanded bounds clamped to the work area |
+| `peek-service.js` | Peek state machine: collapse on blur (200 ms grace), hover expand without focus, pin while focused |
+| `always-on-top-service.js` | Window pin state: applies `ALWAYS_ON_TOP_LEVEL` ('screen-saver' — above the taskbar), re-asserts on blur/focus/restore; no-ops while docked/minimized/unpinned |
+| `url-policy.js` | External URL protocol allow-list |
+| `appbar-protocol.js` / `appbar-args.js` / `powershell-runner.js` | PowerShell AppBar bridge |
+| `serial-queue.js` | Serialized async queue |
+| `safe-close.js` | Prepare/flush/close-ready handshake + force-close timeout |
+| `file-utils.js` | Exists, unique filename, note-file lookup |
+| `image-path-policy.js` | Safe local/file URL rules for images |
+| `register-ipc.js` | Declarative IPC handler registration |
+
+Queues in `main.js`: `enqueueDockOperation`, `enqueueNoteFileOp`, `enqueueSettingsUpdate` (all `createSerialQueue()`).
+
+### Preload (`preload.js`)
+
+Exposes only `window.electronAPI` via `contextBridge`.  
+Renderer must not import Electron, Node FS, or raw IPC.
+
+### Renderer (`src/app.js` + `src/renderer/*`)
+
+`app.js` owns DOM orchestration and UI state. Pure helpers:
+
+| Module | Responsibility |
+|--------|----------------|
+| `keyboard-shortcuts.js` | Escape priority + Ctrl shortcut resolution |
+| `save-controller.js` | Debounced serialized saves; claim-before-write; single pending path |
+| `notes-list.js` | Search/tag filter helpers + sidebar list controller (`createNotesListController`) |
+| `trash-list.js` | Trash panel list controller (`createTrashListController`); merge/sort helpers |
+| `tags.js` | Tag domain rules + selector/filter UI controller; persists via pending-save |
+| `settings-helpers.js` | Settings compare helpers + panel bindings / live apply (`createSettingsController`) |
+| `reset-size.js` | Reset-size press decision: position cycle order + restart-after-pause rule |
+| `title-fit.js` | Overflow-only title fit for the Focus Mode title row and the peeked strip (`fitTitleInput` / `resetTitleFit`); never changes the font — the normal-mode settings font applies everywhere. Ellipsis class (row) vs horizontal-scroll widening (strip) |
+| `titlebar-overflow.js` | Pure titlebar overflow decision (`computeTitlebarOverflow`): which right-most buttons collapse into the ⋮ menu for a given width — collapses in order until the row fits, with a two-pass check that budgets the ⋮ button itself |
+| `popup-position.js` | Pure anchored-popup placement (`computeAnchoredPopupPosition`): clamp inside the viewport, open above the anchor, flip below when out of headroom. Shared by the color palette (app.js) and the tag selector (tags.js) |
+| `utils.js` | Normalization, escaping, relative time, sort |
+
+`app.js` still owns: state object, DOM refs, action handlers (select/pin/delete/restore/preview), shell chrome (reset size clicks — decision logic in `reset-size.js` —, dock splitter, safe-close), dock layout, focus mode, titlebar overflow wiring (measures the bar, applies `computeTitlebarOverflow` decisions, owns the ⋮ popup; buttons budgeted at their natural — cached — width even while collapsed, so the decision is idempotent per window width), save indicator, metadata, debounce scheduling, `flushPendingSave()`, Tiptap adapter calls, table context menu integration.
+
+Settings: `createSettingsController` owns panel control wiring (transparency, dock width/side, fonts, typewriter, screen-capture hide, data folder open, image cleanup), `applyToUi` / `update` / `loadDataLocation`. App injects IPC and dock apply so live behaviour stays the same.
+
+Tags: `createTagsController` owns filter dropdown, bottom-bar selector, mini-display, sanitisation (max 3, `[a-z0-9_-]`), and toggle/create mutations. Persistence injects `markDirtyAndFlush` so tag changes join the same pending-save path as body/title (no direct `saveNoteToFile` side path).
+
+Lists: notes/trash row DOM and delegated `data-note-action` / `data-trash-action` wiring live in the list controllers. Filter rules stay only in `notes-list.js` (`filterNotesForList`). App injects save/delete/restore/preview handlers so ticket 01 behaviour is unchanged.
+
+---
+
+## Security and BrowserWindow
+
+Current `BrowserWindow` options:
+
+- `frame: false`, `transparent: true`, `resizable: true` (floating)
+- `alwaysOnTop` from settings
+- `contextIsolation: true`, `nodeIntegration: false`
+- `sandbox: false` (**intentional** — preload `require`s local modules such as `src/ipc-channels.js`; sandboxed preload would break `electronAPI`)
+- `devTools: false`, `spellcheck: true`
+- preload: `preload.js`
+- icon: `assets/sticky-notes.ico`
+
+Native context menu: spellcheck suggestions / dictionary, unless the renderer has called `suppressNativeContextMenu()` (table cell menu) within the suppression window (`SUPPRESS_CONTEXT_MENU_MS` = 1000).
+
+Renderer CSP (`src/index.html`):
+
+- `default-src 'self'`
+- `script-src 'self' 'unsafe-inline'`
+- `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`
+- `font-src 'self' https://fonts.gstatic.com`
+
+Font face: **IBM Plex Sans** from Google Fonts.
+
+External open: `url-policy.js` / main allow only `http:` and `https:` before `shell.openExternal`.  
+Image open: local paths and `file://` via `image-service.js` + path policy.
+
+---
+
+## IPC Contract
+
+Single registry: `src/ipc-channels.js`. Architecture tests forbid raw string IPC in `main.js` / `preload.js`.
+
+Exposed `window.electronAPI` groups:
+
+| Group | Methods |
+|-------|---------|
+| Notes | `loadNotes`, `saveNote`, `deleteNote`, `restoreNote` |
+| Trash | `loadTrash`, `permanentDelete`, `emptyTrash` |
+| Corrupted | `loadCorrupted`, `restoreCorrupted` |
+| Maintenance | `checkBackupExists`, `createBackup`, `cleanupOldBackups`, `cleanupImages` |
+| Images | `saveImage`, `openImageExternal` |
+| Window | `minimizeWindow`, `closeWindow`, `toggleMaximize`, `resizeWindow` |
+| Dock | `toggleSidebarMode`, `getSidebarMode` |
+| Peek | `notifyPeekHoverStart`, `notifyPeekHoverEnd`, `onPeekStateChanged` |
+| Settings / path | `getSettings`, `updateSettings`, `getDataPath`, `openDataFolder` |
+| Open | `openExternal`, `openNoteFile` |
+| Events / close | `onWindowStateChanged`, `onPrepareForClose`, `confirmCloseReady`, `cancelClose` |
+| Context menu | `suppressNativeContextMenu` (sync) |
+
+Note/maintenance handlers use `registerIpcHandlers`; some window/settings/dock handlers register directly in `main.js` with the same channel constants.
+
+---
+
+## Constants and Settings
+
+**Runtime source of truth:** `src/constants.js` (`CONSTANTS`, `SETTINGS_LIMITS`, `normalizeSettings`).  
+`src/config.template.js` is a human-readable mirror only—it is **not** imported by the app.
+
+Default settings:
+
+```js
+{
+  transparency: 8,
+  dockWidth: 320,
+  dockSide: "right",
+  floatingAlwaysOnTop: true,
+  fontSize: 14,
+  defaultFontSize: 14,
+  fontColor: "#e8e8f0",
+  defaultWindowWidth: 360,
+  defaultWindowHeight: 500,
+  typewriterMode: false,
+  peekMode: false,
+  peekStyle: "strip",
+  hideDockedFromScreenShare: true
+}
+```
+
+Limits: transparency 0–100; dock width 200–900; font sizes 10–32; floating size width 200–2000, height 320–2000.
+
+Other important constants:
+
+- `MAX_NOTE_TITLE_LENGTH`: 120  
+- `MAX_TAGS_PER_NOTE`: 3  
+- `MAX_IMAGE_BYTES`: 10 MB  
+- `TRASH_RETENTION_DAYS`: 35  
+- `BACKUP_RETENTION_DAYS`: 10  
+- `SAVE_DEBOUNCE_MS`: 1500  
+
+- `PEEK_COLLAPSED_HEIGHT`: 44 (height of the collapsed title-bar strip)
+- `PEEK_COLLAPSE_DELAY_MS`: 200 (grace period between blur and collapse)
+- `PEEK_ICON_SIZE`: 44 (side of the collapsed square in the "App icon" peek style)
+
+Settings file: `<userData>/settings.json` via `settings-store.js` (`.tmp` + rename). Updates serialized by `enqueueSettingsUpdate`.
+
+---
+
+## Storage Model
+
+Created in `main.js` / `ensureDirectories()`:
+
+| Path | Role |
+|------|------|
+| `USER_DATA_PATH` | `app.getPath('userData')` |
+| `NOTES_DIR` | `<userData>/notes` |
+| `TRASH_DIR` | `…/notes/Trash` |
+| `CORRUPTED_DIR` | `…/notes/Corrupted` |
+| `IMAGES_DIR` | `…/notes/images` |
+| `SETTINGS_FILE` | `<userData>/settings.json` |
+
+`migrateImagesFolder()` moves legacy `<userData>/images` → `notes/images` when needed.
+
+---
+
+## Note HTML Format
+
+Owned by `src/main/note-format.js`.
+
+`createNoteHtml(note)` writes a full document with escaped meta tags:
+
+- `note-id`, `note-pinned`, `note-created`, `note-updated`, `note-title`, `note-tags`
+- document title, simple export stylesheet, body heading
+- `<div class="note-content">…</div>` with Tiptap HTML fragment
+
+`parseNoteHtml(htmlContent, filename, attemptRecovery)`:
+
+- Reads known meta tags; unescapes tags on load (renderer keeps up to 3 tags)
+- Extracts `.note-content` (nested div–aware)
+- Falls back to body extraction / recovery strip of style/script/meta/head
+- Filename or timestamp-derived IDs when needed
+
+`sanitizeFilename(title)`: strips invalid Windows chars/control chars, max 120 chars, default `Untitled.html`.
+
+---
+
+## Note Repository
+
+`src/main/note-repository.js` owns all active/trash/corrupted mutations. Queue from main: `enqueueNoteFileOp`.
+
+| Operation | Behavior |
+|-----------|----------|
+| `loadNotes()` | Parse active `.html`; move unparsable to Corrupted; return `{ notes, corrupted }` |
+| `saveNote(note)` | Validate id; sanitize title; collision-safe path; write `.tmp` then rename; delete old file only after success if path changed |
+| `deleteNote` | Move active → Trash (unique name) |
+| `restoreNote` | Move Trash → active (unique name) |
+| `loadTrash` | Parse trash; `deletedAt` from mtime |
+| `permanentDelete` | Unlink trash file by id |
+| `emptyTrash` | Unlink all trash `.html` (no renderer button yet) |
+| `loadCorrupted` / `restoreCorrupted` | List / recovery parse + new active note + delete source (UI: Settings → Note recovery) |
+
+---
+
+## Save Lifecycle
+
+Single pending-save model (`src/renderer/save-controller.js` + `state.pendingSaveNoteId`):
+
+1. Tiptap `onUpdate` → `handleEditorInput({ type: 'tiptap-update', skipScroll? })` — the editor bundle sets `skipScroll: true` for task-checkbox toggles (they save like any edit but never scroll to the caret)
+2. Read `getEditorHTML()`; normalize empty placeholder HTML to `''`
+3. On content change: bump `updatedAt`, set `pendingSaveNoteId`, mark unsaved, schedule save (`SAVE_DEBOUNCE_MS`)
+4. Title input uses the **same** pending id + debounce; title blur only flushes that path (no separate save/clear-dirty)
+5. Tag add/remove/create marks `pendingSaveNoteId` and flushes through the same controller (no direct file write side path)
+6. Controller claim-before-write: clears pending before `saveNote`, so edits mid-write re-set pending; loops until clean before emitting “saved”
+7. `saveCurrentNote` → `saveNoteToFile` → `electronAPI.saveNote` → `noteRepository.saveNote`; filename collision renames sync the title field
+
+`flushPendingSave()`: clear timer, chain dirty save, await full chain — used before create/switch/delete/close and after tag mutations.
+
+Delete: `flushPendingSave()` then `discardPendingIf(noteId)` so a later queue tick cannot recreate a just-trashed file.
+
+Timer and promise queue live only inside the save controller — not on `state`.
+
+---
+
+## Safe Close
+
+Owned by `src/main/safe-close.js` (wired from `main.js`).
+
+**Healthy path**
+
+1. Intercept `close` unless already close-ready
+2. Main → `PREPARE_FOR_CLOSE`
+3. Renderer flushes saves
+4. On success: renderer → `CLOSE_READY` → main releases AppBar if needed → allows close
+5. On flush failure: renderer → `CLOSE_CANCELLED` → main clears the force-close wait; user keeps editing
+
+**Force-close** (renderer hung or unresponsive)
+
+- Second close attempt while still waiting, **or**
+- No `CLOSE_READY` / `CLOSE_CANCELLED` within `CONSTANTS.TIMING.FORCE_CLOSE_MS` (8s)
+
+Then: best-effort AppBar unregister (`forceReleaseWindowsAppBar`), then close anyway.
+
+Does not rely on async `beforeunload`.
+
+---
+
+## Editor Architecture
+
+`src/index.html` script order:
+
+1. `constants.js`
+2. `tiptap-editor.bundle.js`
+3. `app.bundle.js`
+
+`window.QuickNotesRichEditor.create` returns an adapter:
+
+| Method | Purpose |
+|--------|---------|
+| `destroy`, `focus`, `blur`, `setEditable` | Lifecycle / focus |
+| `setContent`, `clear`, `getHTML`, `getText`, `isEmpty` | Content |
+| `insertText`, `insertImage` | Insertions |
+| `toggleBold`, `toggleItalic`, `toggleUnderline`, `setColor` | Marks |
+| `insertTable({ rows, cols, withHeaderRow })` | Default 3×3 with header |
+| `selectTableCellAtPoint`, `runTableCommand` | Table UI commands |
+| `scrollToSelection(container, typewriterMode)` | Cursor scroll; typewriter mode parks the caret one text row below the 40%-of-editor-height anchor line (one caret-height, so it stays one row at any font size) and adds tail padding below the last line so end-of-note typing still reaches the parked line (`src/editor/typewriter-scroll.js`) |
+
+Configured extensions: `StarterKit` (link/underline off; `horizontalRule: false` — the divider node is provided by `QuickNotesHorizontalRule` instead; `trailingNode: { notAfter: [bulletList, orderedList, taskList, heading, blockquote] }` so a converted list, heading, or quote is never followed by an auto-inserted blank paragraph — the blank line used to make the next Enter look like a double line break; horizontal rules and code blocks keep the trailing paragraph so the caret/clicks can land below them), `Underline`, `TextStyle`, `Color`, `Link`, `Image`, `TaskList`/`TaskItem` (nested), `TableKit` (resizable, min cell 60, wrapper), `Typography`, `QuickNotesInputRules` (registered before `StarterKit`), `QuickNotesHorizontalRule`, `AdjacentDividerDeletion`, `CollapsibleHeadings`, `Placeholder`.
+
+Also in editor props: space shortcuts, table triple-click, table mousedown selection, table HTML paste.
+
+**Task checkbox toggles never scroll the view:** a capture-phase `change` guard in `createQuickNotesEditor` (capture runs before Tiptap's own checkbox handler, which dispatches the update synchronously) marks the next update `skipScroll` and holds the container scroll position for `CHECKBOX_SCROLL_GUARD_FRAMES` animation frames — covering the delayed `editor.commands.focus()` re-focus whose browser focus-scroll would otherwise pull the view to the caret (usually the end of the note). Any user wheel/touch/key/pointer input releases the hold immediately; a read-only toggle that dispatches no transaction is neutralized by a same-task timeout reset so later typing still scrolls. Guard: e2e `tests/e2e/editor-checkbox-scroll.spec.js` + wiring test in `test/editor-elements-wiring.test.js`.
+
+**Boundary:** Structural editing stays in Tiptap. `app.js` must not reintroduce Backspace/Delete/Enter/list DOM handlers. Test: structural behavior owned by Tiptap.
+
+### QuickNotesInputRules / space shortcuts
+
+Block-start patterns → Tiptap commands (lists, tasks, HR, headings), applied by the shared `applyMarkdownShortcutConversion` builder so both paths stay identical.  
+`handleSpaceShortcut` in `handleKeyDown` covers the same patterns for Space at block start; it prevents the Space from being inserted, so during normal typing it is the path that fires and the input rules act as a fallback.  
+`QuickNotesInputRules` is registered before `StarterKit` so its stricter patterns win the input-rule dispatch over StarterKit's built-in list rules.
+
+**Divider (`---` + Space) specifics:**
+- The Typography extension rewrites `--` into an em dash the moment the second dash is typed, so by Space time the paragraph contains `—-`, never `---`. The horizontalRule patterns therefore accept BOTH forms (`/^(?:---|—-)$/` space pattern, `/^(?:---|—-)\s$/` input rule) — source of truth in `src/editor/markdown-shortcuts.js`.
+- StarterKit's own horizontal-rule input rules (space-less `---`/`—-`) are disabled via `horizontalRule: false` + `QuickNotesHorizontalRule` (`HorizontalRule.extend` with empty `addInputRules`). Before that, StarterKit's space-less `—-` pattern fired on the third dash — one keystroke before Space — and the Space then landed as a stray leading space on the line below every divider.
+- All divider creation goes through `setHorizontalRule`, which guarantees the typeable paragraph below the rule; do not bypass it.
+- `isInsideListItem` guards both typing paths: `---` + Space inside a bullet/ordered/task item stays literal text (a divider inside a list item renders as a stray line under a bullet).
+- `AdjacentDividerDeletion` gives one-press Backspace (caret at block start, divider before) / Delete (caret at block end, divider after) removal of an adjacent rule — ProseMirror's default silently Node-selects the atom first, which felt like a dead key. Every other case falls through to the default keymap; a clicked/arrow-selected rule still deletes via the normal NodeSelection path and glows with the accent (`hr.ProseMirror-selectednode` in `editor.css`).
+
+### Collapsible headings
+
+Plugin state only; click gutter toggles; not serialized to note HTML. Fold state is cleared whenever note content is swapped (`setContent`/`clear` dispatch a clear-meta to the plugin) — otherwise a heading folded in one note would hide the same-position content in the next note. Hidden blocks: top-level siblings after the heading until a same-or-higher-level heading or a horizontal rule. The toggle/`H1`–`H6` tabs render 16px left of the heading text (`left: -16px` in `editor.css`). Invariant: title and body text always start 22px from the window edge in EVERY mode and width — normal mode via the editor's 22px padding (also enforced at ≤220px widths in `responsive.css`, replacing older 10px/20px values that let the tabs clip), focus mode via a ProseMirror gutter of `calc(22px - 2 * var(--focus-mode-edge-gap))` plus a title left padding of `calc(22px - var(--focus-mode-edge-gap))` in `layout.css`, because the editor's own padding must stay near-zero. `tests/e2e/focus-mode.spec.js` guards both the near-zero padding and the no-sideways-jump invariant on F11; the tabs therefore always sit 6px from the edge.
+
+### App-owned integrations (outside Tiptap)
+
+Save scheduling, title/metadata, link clicks, image open/paste, table paste/selection/context menu, toolbar, app keyboard shortcuts, typewriter scroll, trash preview read-only mode.
+
+`app.js` attaches editor DOM for click, double-click, paste, and contextmenu—not generic keydown/beforeinput for structure.
+
+---
+
+## Image Handling
+
+Renderer: intercept paste → reject >10 MB → ArrayBuffer → `saveImage` → `insertImage` with returned `file://` URL.
+
+Main: store under `notes/images`; cleanup scans active + trash HTML for referenced filenames; deletes unreferenced png/jpg/jpeg/gif.
+
+---
+
+## Backup Behavior
+
+On renderer startup after load: `runAutoBackup()`
+
+- Date: `new Date().toISOString().split('T')[0]`
+- If today is **not complete** → `createBackup`
+- Always → `cleanupOldBackups(BACKUP_RETENTION_DAYS)` (default 10)
+
+Storage: `<userData>/notes/.backup/YYYY-MM-DD/`.  
+Copies **active note `.html` only** (top-level under `notes/`) — not Trash, Corrupted, images, or settings.
+
+**Completeness**
+
+- A day is complete only after every active note HTML file at backup time is copied and a `.complete` marker is written.
+- Partial failure returns `success: false`, leaves **no** `.complete` marker, and `checkBackupExists` stays false so the next launch retries.
+- Empty active set is a valid complete day (`count: 0`).
+- Retention deletes day folders older than N days (complete and incomplete).
+
+---
+
+## Trash and Corrupted
+
+**Trash:** soft-delete moves; restore moves back; permanent delete unlinks; empty-all exists in main only. Renderer prunes items older than 35 days via permanent delete. UI: restore, per-item permanent delete, trash preview — no Empty Trash button.
+
+**Corrupted:** unparsable active files moved during `loadNotes` (boot toast points to recovery). UI: **Settings → Note recovery** — list with per-item Restore; restore parses the file, writes a fresh active note with a new id, and deletes the corrupted source.
+
+---
+
+## Dock / AppBar
+
+Serialized via `enqueueDockOperation`. Implementation: `dock-service.js`.
+
+Dock state: `isDocked`, `dockSide`, `dockWidth`, `floatingAlwaysOnTop`, `captureProtectionEnabled`.
+
+Dock path: `toggleSidebarMode` → clamp width → `appbar.ps1` register → parse `Success|x|y|width|height` → apply bounds, `screen-saver` always-on-top, disable resize, capture protection.
+
+Undock: force unregister → clear dock/capture → restore floating bounds, min size, always-on-top, resizable.
+
+Display metrics: suppress AppBar-caused work-area noise briefly; real changes → `repositionDockedAppBar` with `setpos` (no second register).
+
+The AppBar registration and the docked `setBounds` settle asynchronously on Windows: a bounds read immediately after the toggle can still observe the pre-dock size. Tests must poll until the docked geometry settles (see `tests/e2e/dock-resize.spec.js` helpers).
+
+Reset Window Size (floating only): first press resizes in place; presses within `RESET_SNAP_WINDOW_MS` (10s) cycle `center → top-left → top-right → bottom-left → bottom-right`; a pause restarts the cycle. Decision logic: `src/renderer/reset-size.js` (pure, unit-tested).
+
+Packaged script path rewrites `app.asar` → `app.asar.unpacked`.
+
+Main logs `[dock] …`; renderer shows error notification if dock state does not change as requested.
+
+---
+
+## Screen-Capture Protection
+
+`applyCaptureProtection()` → `setContentProtection(shouldProtect)`.
+
+`shouldProtect` when main window exists, docked, and `hideDockedFromScreenShare !== false`.
+
+Reapplied after window create, settings update, dock, undock, dock-failure cleanup. Not a full privacy guarantee.
+
+---
+
+## Renderer UI Architecture
+
+Important `state` fields: `notes`, `currentNoteId`, `noteTags`, `searchQuery`, `selectedTag`, `pendingSaveNoteId`, dock flags, `settings`, dock split, trash preview, focus mode, `richEditor`, etc. Tag UI is driven by `tagsController` (`src/renderer/tags.js`); sidebar/trash lists by `notesListController` / `trashListController`; timer/queue live only in `save-controller.js`.
+
+Dynamic lists use delegated actions: `data-note-action`, `data-trash-action`, `data-corrupted-action` (wired inside the list modules and `settings-helpers.js`).
+
+Keyboard: `resolveKeyboardIntent` / `resolveEscapeAction` (see README shortcut table). Escape priority order is defined in `keyboard-shortcuts.js` (the Focus Mode quick menu closes before Focus Mode itself).
+
+Peek hover: pointer "inside" comes from two independent feeds — renderer `mouseenter`/`mousemove`/`mouseleave` IPC (`notifyPeekHoverStart`/`End`) and a main-process OS-cursor poll (`peekService.pollPointer`, interval in `main.js`, `TIMING.PEEK_POINTER_POLL_MS`) that covers Electron drag regions where DOM mouse events never fire. Either feed saying "inside" keeps the window open; a leave starts the same grace timer as a blur so a bogus drag-region leave is cancelled by the next move.
+
+Peek strip title: while peek mode and focus mode are both on (and the window is not docked), the note title is a read-only window drag handle — `applyPeekTitleHandle` (app.js) toggles `.peek-title-handle` on `#app`, and `shell.css` maps the title input (plus the char counter) to `-webkit-app-region: drag` with the row's ⋮/✕ buttons kept `no-drag`. The state is keyed to peek + focus, NOT to the collapsed flag: the click that pins the strip open flips collapsed→expanded mid-gesture, and a collapsed-only rule would swap the title's behavior under the cursor. Renaming stays a normal-mode action; the strip-title hover-expand path still works because the OS-cursor poll covers drag regions.
+
+Peek collapsed styles: the persisted `peekStyle` setting (`"strip"` default | `"icon"`, normalized in `constants.js`) selects the collapsed shape; one shared blur/hover/pin/pointer state machine covers both. With `"icon"`, `peek-service.js` shrinks the window to a `PEEK_ICON_SIZE` square (`computeIconCollapsedBounds` in `peek-layout.js`) and `peek-service.setMode()` re-shapes it immediately when the setting flips while collapsed (base bounds = pre-collapse size, so an icon→strip flip rebuilds the full-width strip). Presentation is split the same way as the collapsed flag: `settings-helpers.js` toggles `.peek-style-icon` on `#app` from the setting (plus the `#peek-style-select` dropdown), while `peek-service.js` owns `.peek-collapsed`. When both classes are set, `layout.css` hides every direct child of `#app` except `#peek-icon` (an inline SVG replica of the app icon — including Focus Mode's title row; the icon style ignores it by design) and maps the whole icon to `-webkit-app-region: drag`; hover-expand over it still works via the OS-cursor poll.
+
+---
+
+## CSS Architecture
+
+Load order in HTML:
+
+1. `styles/tokens.css`
+2. `styles/shell.css`
+3. `styles.css` → imports layout, editor, chrome, responsive
+
+| File | Responsibility |
+|------|----------------|
+| `tokens.css` | CSS custom properties |
+| `shell.css` | Reset, shell, focus border, drag regions, dock shell |
+| `layout.css` | Titlebar, main layout, panels, focus mode, peek strip |
+| `editor.css` | Editor / ProseMirror / lists / tables |
+| `chrome.css` | Status/bottom bars, popups, notification toast, settings/help/trash, controls |
+| `responsive.css` | Narrow/docked and a11y overrides |
+
+Shared values → `tokens.css`. Window chrome → `shell.css`.
+
+---
+
+## Tests
+
+Suite under `test/` (run with `npm test`):
+
+| Area | Files (representative) |
+|------|------------------------|
+| Architecture / assets / IPC | `architecture.test.js`, `ipc-contract.test.js` |
+| AppBar / dock | `appbar-args`, `appbar-protocol`, `dock-layout`, `dock-service` |
+| Notes | `note-format`, `note-repository`, `file-utils` |
+| Images / URL | `image-path-policy`, `url-policy` |
+| Settings / services | `settings`, `settings-helpers`, `services` (backup/settings/image integration-style) |
+| Editor pure | `markdown-shortcuts`, `spreadsheet-paste`, `editor-table-paste`, `typewriter-scroll` |
+| Renderer pure | `keyboard-shortcuts`, `reset-size`, `save-controller`, `notes-list`, `trash-list`, `tags`, `renderer-utils` |
+| Geometry / queue / close | `window-bounds`, `serial-queue`, `safe-close` |
+
+E2E: `tests/e2e/*.spec.js` (Playwright drives the real Electron app; isolated per-test user-data folder; helpers in `tests/helpers/`). Specs: boot, editor, editor-elements, editor-lists, editor-divider, close-integrity, notes, panels, trash, window-controls, focus-mode, peek-mode, dock-resize. The dock specs drive the real Windows AppBar and must poll for settled geometry — a one-shot bounds read right after a dock toggle can still see the pre-dock size. Every dock test ends undocked; app exit releases the AppBar. Collapsed titlebar buttons must be driven through the ⋮ overflow menu (`AppSession.toggleSettingsPanel()` tries the direct button, then falls back) — at the default 360px floating width the settings button starts collapsed, so clicking it directly is machine- and state-dependent.
+
+Manual checks still needed for UX, multi-monitor dock, and screen-share.
+
+---
+
+## Maintenance Invariants
+
+- No renderer→main path except `preload.js` / `electronAPI`.
+- No IPC channel strings outside `src/ipc-channels.js`.
+- No direct active-note FS writes from renderer.
+- Note parse/serialize only in `note-format.js`; mutations only in `note-repository.js`.
+- Keep note mutations serialized; temp-then-rename; delete old only after new exists.
+- Preserve `flushPendingSave` before switch/delete/close and the close handshake.
+- Tiptap owns structural editing; AppBar ops stay serialized; no double registration.
+- Do not hand-edit generated bundles.
+- Titlebar overflow: a button's width must be budgeted even while it is collapsed — `updateTitlebarOverflow` keeps a natural-width cache (`titlebarNaturalWidths`) and re-derives the collapse set from the FULL `TITLEBAR_COLLAPSE_ORDER` on every measure, so the result is idempotent per width (measuring the live collapsed DOM would read 0 px and oscillate). The ⋮ button's visibility is owned solely by `collapsed.size > 0`; its popup close path must stay popup-only. The floating-visibility rule for `#reset-size-btn-titlebar` in `layout.css` must stay `display: flex` WITHOUT `!important` — an ID-specificity `!important` beats `.titlebar-btn.is-collapsed`, the button could never actually hide, and the collapse decision would permanently disagree with the rendered row (root cause of the measure-oscillation bug).
+- Peek strip title: the drag-handle state must stay keyed to "peek + focus + not docked" (`applyPeekTitleHandle` in app.js) — never to `peek-collapsed`, or it would flip mid-click when the pin expands the strip. The row's ⋮/✕ buttons must keep their `no-drag` rule, and no ID-specificity `!important` app-region/visibility rule may target `#note-title-input` or `#title-char-counter` — it would silently defeat the `.peek-title-handle` drag region (same hazard class as the titlebar-overflow `!important` bug).
+- Prefer deep modules at existing seams (`src/main/*`, `src/renderer/*`, `src/editor/*`) over growing `main.js` / `app.js` with untestable logic.
+
+---
+
+## Known Release Caveats
+
+- Unsigned installer.
+- External Google Fonts dependency (graceful offline fallback).
+- Capture protection is platform/pipeline dependent.
+- Backups cover active note HTML only.
+- Hard failures and external file interference can still lose data.
+- Empty trash exists in main/preload only — no Empty Trash button (per-note permanent delete plus 35-day pruning cover the gap). Corrupted recovery has UI: Settings → Note recovery.
