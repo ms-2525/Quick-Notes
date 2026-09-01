@@ -32,8 +32,8 @@ From `package.json`:
 
 | Script | Behavior |
 |--------|----------|
-| `build:editor` | `tiptap-editor.js` → `tiptap-editor.bundle.js` (IIFE) |
-| `build:renderer` | `app.js` → `app.bundle.js` (IIFE) |
+| `build:editor` | `tiptap-editor.js` → `tiptap-editor.bundle.js` (IIFE, minified) |
+| `build:renderer` | `app.js` → `app.bundle.js` (IIFE, minified) |
 | `build:assets` | Both bundles |
 | `check` | `scripts/check-source.js` (`node --check` on maintained JS) |
 | `test` | `node --test` |
@@ -132,6 +132,7 @@ Lists: notes/trash row DOM and delegated `data-note-action` / `data-trash-action
 Current `BrowserWindow` options:
 
 - `frame: false`, `transparent: true`, `resizable: true` (floating)
+- `show: false` — the window is shown only when the renderer can respond (`ready-to-show`, with `did-finish-load` as the deterministic fallback for transparent/frameless windows). A visible-but-not-ready window silently drops the user's first keystrokes on a cold start; do not revert to showing at creation.
 - `alwaysOnTop` from settings
 - `contextIsolation: true`, `nodeIntegration: false`
 - `sandbox: false` (**intentional** — preload `require`s local modules such as `src/ipc-channels.js`; sandboxed preload would break `electronAPI`)
@@ -385,7 +386,7 @@ Main: store under `notes/images`; cleanup scans active + trash HTML for referenc
 
 ## Backup Behavior
 
-On renderer startup after load: `runAutoBackup()`
+On renderer startup, after the first note is selected and the UI is usable: `runAutoBackup()` runs **in the background** (`void runAutoBackup()` — it is not awaited). It used to be awaited before the first note was shown, which delayed a usable editor by the full backup duration (worst on cold starts, scales with the notebook size). It still surfaces its own errors/notifications and refreshes the backup-status UI in its `finally`.
 
 - Date: `new Date().toISOString().split('T')[0]`
 - If today is **not complete** → `createBackup`
@@ -509,6 +510,8 @@ Manual checks still needed for UX, multi-monitor dock, and screen-share.
 - Note parse/serialize only in `note-format.js`; mutations only in `note-repository.js`.
 - Keep note mutations serialized; temp-then-rename; delete old only after new exists.
 - Preserve `flushPendingSave` before switch/delete/close and the close handshake.
+- Window is created with `show: false` and shown via `showWhenReady` (`ready-to-show`, `did-finish-load` fallback) in `main.js` — showing the window earlier puts a dead editor on screen that drops keystrokes on cold starts.
+- The daily backup (`runAutoBackup`) is backgrounded at the end of renderer `init()`; do not move it back before `selectInitialNote()` — it would delay the first note and re-open the wipe-typed-text race.
 - Tiptap owns structural editing; AppBar ops stay serialized; no double registration.
 - Do not hand-edit generated bundles.
 - Titlebar overflow: a button's width must be budgeted even while it is collapsed — `updateTitlebarOverflow` keeps a natural-width cache (`titlebarNaturalWidths`) and re-derives the collapse set from the FULL `TITLEBAR_COLLAPSE_ORDER` on every measure, so the result is idempotent per width (measuring the live collapsed DOM would read 0 px and oscillate). The ⋮ button's visibility is owned solely by `collapsed.size > 0`; its popup close path must stay popup-only. The floating-visibility rule for `#reset-size-btn-titlebar` in `layout.css` must stay `display: flex` WITHOUT `!important` — an ID-specificity `!important` beats `.titlebar-btn.is-collapsed`, the button could never actually hide, and the collapse decision would permanently disagree with the rendered row (root cause of the measure-oscillation bug).

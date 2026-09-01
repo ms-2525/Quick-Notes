@@ -743,6 +743,15 @@ async function init() {
     selectInitialNote();
     applyAllUiState();
     startRelativeTimeRefresh();
+
+    // Daily backup runs in the background AFTER the app is usable. It used to
+    // be awaited before the first note was shown, which delayed a usable
+    // editor by the full backup duration (scales with the notebook size and
+    // is worst on a cold start) — and opened a window where typing into the
+    // empty editor would be wiped when the initial note loaded.
+    // runAutoBackup() surfaces its own errors/notifications and refreshes the
+    // backup-status UI when it finishes.
+    void runAutoBackup();
 }
 
 function initializeRichEditor() {
@@ -777,8 +786,6 @@ async function loadInitialData() {
         loadSettingsFromMain(),
         loadDockStateFromMain()
     ]);
-    // Run auto-backup on first load of the day
-    await runAutoBackup();
 }
 
 async function loadNotesFromMain({ skipCorruptedToast = false } = {}) {

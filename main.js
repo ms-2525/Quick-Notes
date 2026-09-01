@@ -367,6 +367,10 @@ function createWindow() {
         y: windowY,
         frame: false,
         transparent: true,
+        // Created hidden: the window is shown only once the renderer can
+        // respond (see showWhenReady below). A visible-but-not-ready window
+        // silently drops the user's first keystrokes on a cold start.
+        show: false,
         resizable: true,
         alwaysOnTop: currentSettings.floatingAlwaysOnTop,
         webPreferences: {
@@ -385,6 +389,20 @@ function createWindow() {
     };
 
     mainWindow = new BrowserWindow(windowOptions);
+
+    // Show the window when the renderer is actually usable:
+    // - 'ready-to-show' fires once the page has rendered.
+    // - Transparent/frameless windows can skip 'ready-to-show' on some
+    //   setups, so 'did-finish-load' is the deterministic fallback. By the
+    //   time it fires, every startup script has run and the editor is mounted.
+    const showWhenReady = () => {
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+            mainWindow.show();
+        }
+    };
+    mainWindow.once('ready-to-show', showWhenReady);
+    mainWindow.webContents.once('did-finish-load', showWhenReady);
+
     applyCaptureProtection();
 
     // Deny popups and any in-window navigation away from the app entry HTML.

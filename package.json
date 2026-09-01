@@ -4,8 +4,8 @@
     "description": "A floating transparent note-taking app with OneNote-style sidebar - Now with HTML file storage",
     "main": "main.js",
     "scripts": {
-        "build:editor": "esbuild src/tiptap-editor.js --bundle --format=iife --global-name=QuickNotesTiptapBundle --outfile=src/tiptap-editor.bundle.js",
-        "build:renderer": "esbuild src/app.js --bundle --format=iife --outfile=src/app.bundle.js",
+        "build:editor": "esbuild src/tiptap-editor.js --bundle --format=iife --global-name=QuickNotesTiptapBundle --minify --outfile=src/tiptap-editor.bundle.js",
+        "build:renderer": "esbuild src/app.js --bundle --format=iife --minify --outfile=src/app.bundle.js",
         "build:assets": "npm run build:editor && npm run build:renderer",
         "check": "node scripts/check-source.js",
         "test": "node --test",

@@ -19,7 +19,7 @@ If behavior and documentation ever conflict, treat **source code and tests** as 
 - Saves pasted images under the notes data folder and inserts `file://` image links.
 - Opens note links in the system browser after main-process URL validation (`http` / `https` only).
 - Opens stored note HTML files from the notes list.
-- Creates one dated backup of active notes per day on startup (retries if a previous attempt was incomplete) and keeps the last 10 backup days.
+- Creates one dated backup of active notes per day, in the background shortly after launch (retries if a previous attempt was incomplete) and keeps the last 10 backup days.
 - Can ask Windows/Electron to hide the docked window from supported screen-capture pipelines.
 
 There is no cloud sync, account system, shared database, or background server.
