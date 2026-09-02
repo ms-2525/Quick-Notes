@@ -58,6 +58,9 @@ const APP_CONFIG = {
         focusModeTransitionMs: 300,
         focusEditorFocusDelayMs: 100,
         peekCollapseDelayMs: 200,
+        // Peek collapse/expand window glide (peek-service.js tween)
+        peekAnimationMs: 160,
+        peekAnimationTickMs: 16,
         alwaysOnTopReassertDelayMs: 80,
         suppressContextMenuMs: 1000,
         suppressWorkAreaMs: 2000,

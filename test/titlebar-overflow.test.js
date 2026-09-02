@@ -88,6 +88,24 @@ test('hidden fixed items (docked win-controls) are not budgeted', () => {
     assert.deepEqual(compute(380, fixed), []);
 });
 
+test('a visible zero-width item still costs its flex-gap slots', () => {
+    // The drag strip is budgeted this way on purpose: width 0 but in flow.
+    // The row without the ⋮ needs exactly 398 (8×32 + 102 + 10 gaps × 4).
+    // A 0px IN-FLOW ⋮ placeholder would add two phantom gap slots (402
+    // needed) and collapse a button at a width where the real row still
+    // fits — which is why app.js must model the hidden ⋮ as `hidden: true`
+    // (out of flow), never as a 0px item.
+    const withInFlowZeroPlaceholder = [
+        ...FIXED_WITHOUT_OVERFLOW_BTN,
+        { id: 'titlebar-overflow-btn', outerWidth: 0, hidden: false },
+    ];
+    assert.deepEqual(compute(397.4, FIXED_WITHOUT_OVERFLOW_BTN), []);
+    assert.deepEqual(
+        compute(397.4, withInFlowZeroPlaceholder),
+        ['reset-size-btn-titlebar']
+    );
+});
+
 test('collapses everything when even the fixed items barely fit', () => {
     // 142 needed with all collapsed (⋮ hidden) — anything below that still
     // returns every id instead of crashing.

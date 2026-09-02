@@ -260,6 +260,11 @@
     background: transparent;
     border-color: transparent;
     box-shadow: none;
+    /* The fixed-size icon square must fill the window exactly — the border
+       box would otherwise clip it by the border width on each side. The
+       border is transparent here, so dropping its width changes nothing
+       visually. */
+    border-width: 0;
 }
 
 /* Every direct child of the app hides — including Focus Mode's title row;
@@ -272,11 +277,30 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 100%;
-    height: 100%;
+    /* Fixed square (--peek-icon-size is fed from PEEK_ICON_SIZE in app.js):
+       the icon holds still while the window glides shut around it. Growing
+       it with the shrinking window (width: 100%) would balloon the icon
+       mid-animation instead of collapsing onto it. */
+    width: var(--peek-icon-size, 44px);
+    height: var(--peek-icon-size, 44px);
     padding: 4px;
     cursor: move;
     -webkit-app-region: drag;
+    /* Pop in as the collapse begins: keyframes restart when the display
+       none → flex flip happens, so the icon fades/scales in over the note
+       fading out (shell.css transitions the app background to transparent). */
+    animation: peek-icon-in var(--peek-icon-pop-ms, 160ms) ease-out;
+}
+
+@keyframes peek-icon-in {
+    from {
+        opacity: 0;
+        transform: scale(0.85);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
 }
 
 .app.peek-style-icon.peek-collapsed #peek-icon svg {
@@ -406,9 +430,12 @@ textarea:focus-visible {
     right: 8px;
 }
 
-/* Menu items are shown/hidden to mirror exactly the collapsed buttons.
-   (.focus-menu-item's display:flex would otherwise beat the UA [hidden].) */
-.titlebar-overflow-popup .focus-menu-item[hidden] {
+/* Quick-menu items and dividers are shown/hidden from app.js (the ⋮ overflow
+   mirrors its collapsed buttons; both menus hide actions that cannot do
+   anything in the current mode). .focus-menu-item's display:flex would
+   otherwise beat the UA [hidden] rule, so both popups need this spelled out. */
+.focus-menu-popup .focus-menu-item[hidden],
+.focus-menu-popup .focus-menu-divider[hidden] {
     display: none;
 }
 
@@ -463,9 +490,14 @@ textarea:focus-visible {
     flex: 1;
     display: flex;
     align-items: center;
-    padding: 0 8px;
     min-width: 0;
     -webkit-app-region: drag;
+    /* NO horizontal padding on purpose: a zero-basis flex item (flex: 1)
+       never shrinks below its own horizontal padding, so any padding here
+       would pin this strip at that width, eat the row's fit budget and push
+       the window controls past the titlebar edge before the ⋮ overflow can
+       react. The whole titlebar is the drag region (shell.css), so padding
+       added no drag area — the strip must be able to give up ALL its space. */
 }
 
 /* Window control buttons (minimize, close) */
@@ -488,26 +520,31 @@ textarea:focus-visible {
     color: white !important;
 }
 
-/* Settings Panel */
+/* ========================================
+   SETTINGS PANEL
+   Compact popup anchored under the titlebar gear. One soft "card" per
+   section (.settings-section) with a small-caps title and hairline-divided
+   rows; the header stays pinned while the panel scrolls. Shared visual
+   values live in tokens.css.
+   ======================================== */
 .settings-panel {
     position: absolute;
     top: calc(var(--titlebar-height) + 8px);
     right: 8px;
-    width: 260px;
+    width: min(300px, calc(100% - 16px));
     max-height: calc(100% - var(--titlebar-height) - 16px);
-    padding: 16px;
+    /* Side padding only: the sticky header stretches over it with negative
+       margins, and the section cards carry their own spacing. */
+    padding: 0 10px 10px;
     background: var(--bg-elevated);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.05);
     display: none;
     flex-direction: column;
-    gap: 12px;
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
     z-index: 50;
-    transition: opacity var(--transition-normal), transform var(--transition-normal);
-    opacity: 0;
-    transform: translateY(-8px);
     pointer-events: none;
 }
 
@@ -532,30 +569,62 @@ textarea:focus-visible {
 
 .settings-panel.visible {
     display: flex;
-    opacity: 1;
-    transform: translateY(0);
     pointer-events: auto;
+    /* The entrance uses keyframes, not transitions: the panel flips
+       display:none -> flex on open, and transitions never run across a
+       display change. Reduced-motion users get the global override in
+       responsive.css. The origin keeps the pop anchored to the titlebar
+       gear the panel opens from. */
+    animation: settings-panel-in var(--transition-normal) ease;
+    transform-origin: top right;
+}
+
+@keyframes settings-panel-in {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
 }
 
 .settings-panel-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.5px;
-    text-transform: uppercase;
-    color: var(--text-muted);
+    /* Stretch across the panel's side padding so the header spans the full
+       popup; the opaque background hides rows scrolling underneath. */
+    margin: 0 -10px 10px;
+    padding: 12px 12px 10px 14px;
+    background: rgba(var(--base-panel-rgb), 1);
     border-bottom: 1px solid var(--border);
-    padding-bottom: 8px;
-    margin-bottom: 4px;
+}
+
+.settings-panel-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    color: var(--text-heading);
+}
+
+.settings-panel-title svg {
+    color: var(--text-muted);
+    flex-shrink: 0;
 }
 
 /* Keyboard-shortcuts button, relocated into the Settings header row. */
 .settings-help-btn {
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
     padding: 0;
     display: flex;
     align-items: center;
@@ -566,62 +635,140 @@ textarea:focus-visible {
     border: 1px solid transparent;
     color: var(--text-muted);
     cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .settings-help-btn:hover {
     color: var(--text);
     background: var(--bg-hover);
+    border-color: var(--border);
 }
 
-.setting-row {
+.settings-help-btn:focus-visible {
+    outline: none;
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* Section card: a quiet raised surface that groups its rows. */
+.settings-section {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    padding: 10px 12px 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.settings-section + .settings-section {
+    margin-top: 10px;
+}
+
+.settings-section-title {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+}
+
+/* Setting row: label left, control right. Data-location and maintenance
+   rows switch back to a stacked layout below (their content is multi-line). */
+.setting-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 8px;
     font-size: 12px;
     color: var(--text);
+}
+
+.setting-row + .setting-row {
+    margin-top: 8px;
+    border-top: 1px solid var(--border);
+}
+
+.setting-row > span {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* Toggle rows are <label>s: clicking anywhere on the row flips the switch,
+   so the row advertises that with the pointer cursor. */
+.setting-row-inline {
+    cursor: pointer;
 }
 
 .setting-input {
-    height: 32px;
-    border-radius: var(--radius-md);
+    height: 28px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: var(--bg-input);
     color: var(--text);
-    padding: 0 10px;
+    padding: 0 8px;
     outline: none;
     font-size: 12px;
+    font-family: inherit;
     width: 100%;
     transition: border-color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .setting-input:hover {
     border-color: var(--border-strong);
-    background: var(--bg-input-hover);
+    /* background-color (not the shorthand): the shorthand would reset
+       background-image and wipe the custom select chevron on hover. */
+    background-color: var(--bg-input-hover);
 }
 
 .setting-input:focus {
-    border-color: var(--accent);
-    background: var(--bg-input-focus);
+    border-color: var(--border-focus);
+    background-color: var(--bg-input-focus);
     box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .setting-number-wrap {
     display: flex;
     align-items: stretch;
-    gap: 6px;
+    gap: 4px;
+    flex-shrink: 0;
 }
 
-/* Inline setting row (label + toggle on same line) */
-.setting-row-inline {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
+.setting-number-wrap .setting-input {
+    width: 62px;
+    flex-shrink: 0;
+}
+
+/* Number fields use the custom stepper buttons; the native spin buttons
+   would draw a second, unstyleable pair of arrows on hover/focus. */
+.setting-input[type="number"]::-webkit-outer-spin-button,
+.setting-input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Dropdowns share the input chrome but get a custom chevron and a fixed
+   width, so every control in a card aligns on the same right edge.
+   (The CSP in index.html allows data: images for this chevron.) */
+select.setting-input {
+    width: 132px;
+    flex-shrink: 0;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 26px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8a8a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 9px center;
 }
 
 /* Toggle switch */
 .toggle-switch {
     position: relative;
     flex-shrink: 0;
+    line-height: 0;
 }
 
 .toggle-input {
@@ -634,18 +781,30 @@ textarea:focus-visible {
 .toggle-track {
     display: flex;
     align-items: center;
-    width: 36px;
+    width: 34px;
     height: 20px;
-    border-radius: 10px;
-    background: var(--border-strong);
+    border-radius: var(--radius-full);
+    background: rgba(255, 255, 255, 0.16);
     cursor: pointer;
-    transition: background var(--transition-fast);
+    transition: background var(--transition-fast), box-shadow var(--transition-fast);
     padding: 2px;
     box-sizing: border-box;
 }
 
+.toggle-switch:hover .toggle-input:not(:checked) + .toggle-track {
+    background: rgba(255, 255, 255, 0.24);
+}
+
 .toggle-input:checked + .toggle-track {
     background: var(--accent);
+}
+
+.toggle-switch:hover .toggle-input:checked + .toggle-track {
+    background: var(--accent-hover);
+}
+
+.toggle-input:focus-visible + .toggle-track {
+    box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .toggle-thumb {
@@ -653,57 +812,81 @@ textarea:focus-visible {
     height: 16px;
     border-radius: 50%;
     background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
     transition: transform var(--transition-fast);
     flex-shrink: 0;
 }
 
 .toggle-input:checked + .toggle-track .toggle-thumb {
-    transform: translateX(16px);
+    transform: translateX(14px);
 }
-
 
 .stepper-controls {
     display: flex;
     flex-direction: column;
-    width: 24px;
+    width: 20px;
     gap: 2px;
+    flex-shrink: 0;
 }
 
 .stepper-btn {
     flex: 1;
+    min-height: 0;
+    padding: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(255, 255, 255, 0.04);
     color: var(--text-muted);
     cursor: pointer;
-    font-size: 8px;
+    font-size: 7px;
+    line-height: 1;
+    font-family: inherit;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+    transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .stepper-btn:hover {
     background: var(--bg-hover);
+    border-color: var(--border-strong);
     color: var(--text);
 }
 
 .stepper-btn:active {
-    background: var(--accent);
-    color: white;
-    border-color: var(--accent);
-    transform: scale(0.95);
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+    border-color: var(--border-focus);
 }
 
+.stepper-btn:focus-visible {
+    outline: none;
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+/* Stacked rows: multi-line content (paths, lists, hints) reads top-down. */
 .data-location-row {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
+    gap: 6px;
+}
+
+.data-location-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 8px;
+}
+
+.data-location-head > span {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 .maintenance-row {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 8px;
 }
 
@@ -720,41 +903,53 @@ textarea:focus-visible {
 .maintenance-info small {
     color: var(--text-muted);
     font-size: 11px;
+    line-height: 1.45;
 }
 
 .cleanup-result {
-    padding: 8px 12px;
-    margin: 0 12px;
-    border-radius: 4px;
-    font-size: 12px;
+    margin-top: 8px;
+    padding: 7px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    font-size: 11px;
+    line-height: 1.45;
     text-align: center;
 }
 
+/* app.js shows/hides the status line by toggling this class. */
+.cleanup-result.hidden {
+    display: none;
+}
+
 .cleanup-result.success {
-    background: rgba(74, 222, 128, 0.1);
-    color: #4ade80;
+    background: rgba(34, 197, 94, 0.1);
+    border-color: rgba(34, 197, 94, 0.25);
+    color: var(--success);
 }
 
 .cleanup-result.info {
-    background: rgba(96, 165, 250, 0.1);
-    color: #60a5fa;
+    background: var(--accent-soft);
+    border-color: rgba(var(--accent-rgb), 0.3);
+    color: var(--accent-hover);
 }
 
 .data-location-path {
     font-size: 11px;
     color: var(--text-muted);
-    background: rgba(0, 0, 0, 0.3);
-    padding: 6px 10px;
-    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.25);
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     word-break: break-all;
     width: 100%;
-    font-family: monospace;
+    font-family: ui-monospace, Consolas, "Cascadia Mono", monospace;
+    line-height: 1.4;
 }
 
 .backup-status.success {
-    color: #4ade80;
-    border-color: rgba(74, 222, 128, 0.35);
+    color: var(--success);
+    border-color: rgba(34, 197, 94, 0.35);
+    background: rgba(34, 197, 94, 0.07);
 }
 
 .backup-status.info {
@@ -762,19 +957,21 @@ textarea:focus-visible {
 }
 
 .backup-status.error {
-    color: #f87171;
-    border-color: rgba(248, 113, 113, 0.35);
+    color: var(--danger);
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.07);
 }
 
 .setting-hint {
     color: var(--text-muted);
     font-size: 11px;
-    line-height: 1.35;
+    line-height: 1.45;
 }
 
 .cleanup-result.error {
-    background: rgba(248, 113, 113, 0.12);
-    color: #f87171;
+    background: rgba(239, 68, 68, 0.1);
+    border-color: rgba(239, 68, 68, 0.25);
+    color: var(--danger);
 }
 
 .corrupted-list {
@@ -787,9 +984,9 @@ textarea:focus-visible {
 }
 
 .corrupted-empty {
-    font-size: 12px;
+    font-size: 11px;
     color: var(--text-muted);
-    padding: 6px 0;
+    padding: 2px 0;
 }
 
 .corrupted-item {
@@ -797,10 +994,16 @@ textarea:focus-visible {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 10px;
-    border-radius: var(--radius-md);
+    padding: 7px 9px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--border);
     background: rgba(0, 0, 0, 0.22);
+    transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.corrupted-item:hover {
+    border-color: var(--border-strong);
+    background: rgba(0, 0, 0, 0.28);
 }
 
 .corrupted-item-meta {
@@ -833,26 +1036,34 @@ textarea:focus-visible {
 }
 
 .setting-btn {
-    height: 28px;
-    padding: 0 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
     background: rgba(255, 255, 255, 0.05);
     color: var(--text);
     cursor: pointer;
     font-size: 11px;
     font-weight: 500;
+    font-family: inherit;
+    flex-shrink: 0;
     transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
 }
 
 .setting-btn:hover {
     background: var(--accent-soft);
-    border-color: var(--accent);
+    border-color: var(--border-focus);
     color: var(--accent-hover);
 }
 
 .setting-btn:active {
-    transform: scale(0.98);
+    transform: scale(0.97);
+}
+
+.setting-btn:focus-visible {
+    outline: none;
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 /* ========================================

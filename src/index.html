@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline'">
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; script-src 'self' 'unsafe-inline'">
     <title>Quick Notes</title>
     <link rel="stylesheet" href="styles/fonts.css">
     <link rel="stylesheet" href="styles/tokens.css">
@@ -154,7 +154,13 @@
         <!-- SETTINGS PANEL -->
         <div id="settings-panel" class="settings-panel" aria-hidden="true">
             <div class="settings-panel-header">
-                <span>Settings</span>
+                <span class="settings-panel-title">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path
+                            d="M19.14 12.94a7.76 7.76 0 0 0 .05-.94 7.76 7.76 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.26 7.26 0 0 0-1.63-.94L14.4 2.8a.49.49 0 0 0-.49-.4h-3.82a.49.49 0 0 0-.49.4L9.23 5.32c-.58.22-1.12.53-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.69 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.76 7.76 0 0 0-.05.94 7.76 7.76 0 0 0 .05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.41 1.05.73 1.63.94l.37 2.52a.49.49 0 0 0 .49.4h3.82a.49.49 0 0 0 .49-.4l.37-2.52c.58-.22 1.12-.53 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" />
+                    </svg>
+                    Settings
+                </span>
                 <!-- Keyboard shortcuts moved here from the titlebar: they are
                      reference material, so they live inside Settings. -->
                 <button id="help-btn" class="settings-help-btn" title="Keyboard Shortcuts" aria-label="Keyboard Shortcuts">
@@ -164,120 +170,144 @@
                 </button>
             </div>
             
-            <div class="settings-section-title">Editor</div>
-            <label class="setting-row setting-row-inline" for="typewriter-mode-toggle">
-                <span>Typewriter Mode</span>
-                <div class="toggle-switch">
-                    <input type="checkbox" id="typewriter-mode-toggle" class="toggle-input">
-                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                </div>
-            </label>
+            <!-- Each section is a soft "card": a small-caps title plus rows
+                 separated by hairlines (styles/layout.css). Row markup — ids,
+                 inputs, toggles, selects — is unchanged from the flat list it
+                 replaced, so bindings, persistence and tests are untouched. -->
+            <div class="settings-section">
+                <div class="settings-section-title">Editor</div>
+                <label class="setting-row setting-row-inline" for="typewriter-mode-toggle">
+                    <span>Typewriter Mode</span>
+                    <div class="toggle-switch">
+                        <input type="checkbox" id="typewriter-mode-toggle" class="toggle-input">
+                        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    </div>
+                </label>
+                <label class="setting-row" for="default-font-size-input">
+                    <span>Default Font Size (px)</span>
+                    <div class="setting-number-wrap">
+                        <input id="default-font-size-input" class="setting-input" type="number" min="10" max="32" step="1">
+                        <div class="stepper-controls">
+                            <button id="default-font-size-step-up" class="stepper-btn" type="button" aria-label="Increase default font size">&#9652;</button>
+                            <button id="default-font-size-step-down" class="stepper-btn" type="button" aria-label="Decrease default font size">&#9662;</button>
+                        </div>
+                    </div>
+                </label>
+            </div>
 
-            <div class="settings-section-title">Appearance</div>
-            <label class="setting-row" for="transparency-input">
-                <span>Transparency (0-100)</span>
-                <div class="setting-number-wrap">
-                    <input id="transparency-input" class="setting-input" type="number" min="0" max="100" step="5">
-                    <div class="stepper-controls">
-                        <button id="transparency-step-up" class="stepper-btn" type="button" aria-label="Increase transparency">&#9652;</button>
-                        <button id="transparency-step-down" class="stepper-btn" type="button" aria-label="Decrease transparency">&#9662;</button>
+            <div class="settings-section">
+                <div class="settings-section-title">Window</div>
+                <label class="setting-row" for="transparency-input">
+                    <span>Transparency (0–100)</span>
+                    <div class="setting-number-wrap">
+                        <input id="transparency-input" class="setting-input" type="number" min="0" max="100" step="5">
+                        <div class="stepper-controls">
+                            <button id="transparency-step-up" class="stepper-btn" type="button" aria-label="Increase transparency">&#9652;</button>
+                            <button id="transparency-step-down" class="stepper-btn" type="button" aria-label="Decrease transparency">&#9662;</button>
+                        </div>
+                    </div>
+                </label>
+                <label class="setting-row" for="default-width-input">
+                    <span>Default Width (px)</span>
+                    <div class="setting-number-wrap">
+                        <input id="default-width-input" class="setting-input" type="number" min="200" max="2000" step="10">
+                        <div class="stepper-controls">
+                            <button id="default-width-step-up" class="stepper-btn" type="button" aria-label="Increase default window width">&#9652;</button>
+                            <button id="default-width-step-down" class="stepper-btn" type="button" aria-label="Decrease default window width">&#9662;</button>
+                        </div>
+                    </div>
+                </label>
+                <label class="setting-row" for="default-height-input">
+                    <span>Default Height (px)</span>
+                    <div class="setting-number-wrap">
+                        <input id="default-height-input" class="setting-input" type="number" min="320" max="2000" step="10">
+                        <div class="stepper-controls">
+                            <button id="default-height-step-up" class="stepper-btn" type="button" aria-label="Increase default window height">&#9652;</button>
+                            <button id="default-height-step-down" class="stepper-btn" type="button" aria-label="Decrease default window height">&#9662;</button>
+                        </div>
+                    </div>
+                </label>
+            </div>
+
+            <div class="settings-section">
+                <div class="settings-section-title">Docking</div>
+                <label class="setting-row" for="dock-width-input">
+                    <span>Dock Width (px)</span>
+                    <div class="setting-number-wrap">
+                        <input id="dock-width-input" class="setting-input" type="number" min="200" max="900" step="10">
+                        <div class="stepper-controls">
+                            <button id="dock-width-step-up" class="stepper-btn" type="button" aria-label="Increase dock width">&#9652;</button>
+                            <button id="dock-width-step-down" class="stepper-btn" type="button" aria-label="Decrease dock width">&#9662;</button>
+                        </div>
+                    </div>
+                </label>
+                <label class="setting-row" for="dock-side-select">
+                    <span>Dock Side</span>
+                    <select id="dock-side-select" class="setting-input">
+                        <option value="right">Right</option>
+                        <option value="left">Left</option>
+                    </select>
+                </label>
+                <label class="setting-row setting-row-inline" for="hide-docked-from-screen-share-toggle">
+                    <span>Hide Docked App from Screen Sharing</span>
+                    <div class="toggle-switch">
+                        <input type="checkbox" id="hide-docked-from-screen-share-toggle" class="toggle-input">
+                        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    </div>
+                </label>
+            </div>
+
+            <div class="settings-section">
+                <div class="settings-section-title">Peek Mode</div>
+                <label class="setting-row" for="peek-style-select">
+                    <span>Collapsed Style</span>
+                    <select id="peek-style-select" class="setting-input">
+                        <option value="strip">Title Strip</option>
+                        <option value="icon">App Icon</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="settings-section">
+                <div class="settings-section-title">Data Storage</div>
+                <div class="setting-row data-location-row">
+                    <div class="data-location-head">
+                        <span>Notes &amp; Settings Location</span>
+                        <button id="open-data-folder-btn" class="setting-btn">Open Folder</button>
+                    </div>
+                    <div id="data-location-path" class="data-location-path">Loading...</div>
+                </div>
+                <div class="setting-row data-location-row">
+                    <span>Last Daily Backup</span>
+                    <div id="backup-status" class="data-location-path backup-status">Checking...</div>
+                    <small class="setting-hint">One complete backup per day is created automatically. Incomplete runs are retried on the next launch.</small>
+                </div>
+            </div>
+
+            <div class="settings-section">
+                <div class="settings-section-title">Note Recovery</div>
+                <div class="setting-row maintenance-row">
+                    <div class="maintenance-info">
+                        <span>Corrupted Notes</span>
+                        <small>Note files that could not be loaded are kept here. Restore brings them back into your notes list.</small>
+                    </div>
+                    <div id="corrupted-list" class="corrupted-list" aria-live="polite">
+                        <div class="corrupted-empty">Checking...</div>
                     </div>
                 </div>
-            </label>
+            </div>
 
-            <div class="settings-section-title">Docking</div>
-            <label class="setting-row" for="dock-width-input">
-                <span>Dock Width (px)</span>
-                <div class="setting-number-wrap">
-                    <input id="dock-width-input" class="setting-input" type="number" min="200" max="900" step="10">
-                    <div class="stepper-controls">
-                        <button id="dock-width-step-up" class="stepper-btn" type="button" aria-label="Increase dock width">&#9652;</button>
-                        <button id="dock-width-step-down" class="stepper-btn" type="button" aria-label="Decrease dock width">&#9662;</button>
+            <div class="settings-section">
+                <div class="settings-section-title">Maintenance</div>
+                <div class="setting-row maintenance-row">
+                    <div class="maintenance-info">
+                        <span>Cleanup Orphaned Images</span>
+                        <small>Remove unused images that are no longer referenced in any note</small>
                     </div>
+                    <button id="cleanup-images-btn" class="setting-btn">Clean Up</button>
                 </div>
-            </label>
-            <label class="setting-row" for="dock-side-select">
-                <span>Dock Side</span>
-                <select id="dock-side-select" class="setting-input">
-                    <option value="right">Right</option>
-                    <option value="left">Left</option>
-                </select>
-            </label>
-            <label class="setting-row setting-row-inline" for="hide-docked-from-screen-share-toggle">
-                <span>Hide Docked App from Screen Sharing</span>
-                <div class="toggle-switch">
-                    <input type="checkbox" id="hide-docked-from-screen-share-toggle" class="toggle-input">
-                    <span class="toggle-track"><span class="toggle-thumb"></span></span>
-                </div>
-            </label>
-
-            <div class="settings-section-title">Peek Mode</div>
-            <label class="setting-row" for="peek-style-select">
-                <span>Collapsed Style</span>
-                <select id="peek-style-select" class="setting-input">
-                    <option value="strip">Title Strip</option>
-                    <option value="icon">App Icon</option>
-                </select>
-            </label>
-
-            <div class="settings-section-title">Font Size</div>
-            <label class="setting-row" for="default-font-size-input">
-                <span>Default Font Size (px)</span>
-                <div class="setting-number-wrap">
-                    <input id="default-font-size-input" class="setting-input" type="number" min="10" max="32" step="1">
-                    <div class="stepper-controls">
-                        <button id="default-font-size-step-up" class="stepper-btn" type="button" aria-label="Increase default font size">&#9652;</button>
-                        <button id="default-font-size-step-down" class="stepper-btn" type="button" aria-label="Decrease default font size">&#9662;</button>
-                    </div>
-                </div>
-            </label>
-
-            <div class="settings-section-title">Window Defaults</div>
-            <label class="setting-row" for="default-width-input">
-                <span>Default Width (px)</span>
-                <div class="setting-number-wrap">
-                    <input id="default-width-input" class="setting-input" type="number" min="200" max="2000" step="10">
-                </div>
-            </label>
-            <label class="setting-row" for="default-height-input">
-                <span>Default Height (px)</span>
-                <div class="setting-number-wrap">
-                    <input id="default-height-input" class="setting-input" type="number" min="320" max="2000" step="10">
-                </div>
-            </label>
-
-            <div class="settings-section-title">Data Storage</div>
-            <div class="setting-row data-location-row">
-                <span>Notes & Settings Location:</span>
-                <div id="data-location-path" class="data-location-path">Loading...</div>
-                <button id="open-data-folder-btn" class="setting-btn">Open Folder</button>
+                <div id="cleanup-result" class="cleanup-result hidden"></div>
             </div>
-            <div class="setting-row data-location-row">
-                <span>Last daily backup:</span>
-                <div id="backup-status" class="data-location-path backup-status">Checking...</div>
-                <small class="setting-hint">One complete backup per day is created automatically. Incomplete runs are retried on the next launch.</small>
-            </div>
-
-            <div class="settings-section-title">Note recovery</div>
-            <div class="setting-row maintenance-row">
-                <div class="maintenance-info">
-                    <span>Corrupted notes</span>
-                    <small>Note files that could not be loaded are kept here. Restore brings them back into your notes list.</small>
-                </div>
-                <div id="corrupted-list" class="corrupted-list" aria-live="polite">
-                    <div class="corrupted-empty">Checking...</div>
-                </div>
-            </div>
-
-            <div class="settings-section-title">Maintenance</div>
-            <div class="setting-row maintenance-row">
-                <div class="maintenance-info">
-                    <span>Cleanup Orphaned Images</span>
-                    <small>Remove unused images that are no longer referenced in any note</small>
-                </div>
-                <button id="cleanup-images-btn" class="setting-btn">Clean Up</button>
-            </div>
-            <div id="cleanup-result" class="cleanup-result hidden"></div>
         </div>
 
         <!-- ================================
@@ -559,17 +589,9 @@
                 <span class="focus-menu-dot" aria-hidden="true"></span>
             </button>
             <div class="focus-menu-divider" role="separator"></div>
-            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#notes-view-btn">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z"/></svg>
-                <span>Show All Notes</span>
-            </button>
             <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#reset-size-btn-titlebar">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 3h-8c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 10h-8V5h8v8zm-4-6h-2v2h2V7z M4 21h10v-2H4V7H2v12c0 1.1.9 2 2 2z"/></svg>
                 <span>Resize Window</span>
-            </button>
-            <button type="button" class="focus-menu-item" role="menuitem" data-forward-target="#settings-btn">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94a7.76 7.76 0 0 0 .05-.94 7.76 7.76 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.26 7.26 0 0 0-1.63-.94L14.4 2.8a.49.49 0 0 0-.49-.4h-3.82a.49.49 0 0 0-.49.4L9.23 5.32c-.58.22-1.12.53-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.69 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.76 7.76 0 0 0-.05.94 7.76 7.76 0 0 0 .05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.41 1.05.73 1.63.94l.37 2.52a.49.49 0 0 0 .49.4h3.82a.49.49 0 0 0 .49-.4l.37-2.52c.58-.22 1.12-.53 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
-                <span>Settings</span>
             </button>
         </div>
 

@@ -5,11 +5,19 @@
  * narrow, the right-most buttons collapse into a ⋮ overflow menu instead of
  * shrinking or being clipped. This module picks WHICH buttons collapse.
  *
- * Inputs are measured outer widths (content + horizontal margins) of the
+ * Inputs are measured outer widths (border-box + horizontal margins) of the
  * collapsible buttons and of the fixed items that must always stay (drag
  * strip, save dot, the ⋮ button itself, min/max/close group). The drag strip
- * contributes zero: it is `flex: 1` with `min-width: 0`, so it gives up all
- * of its space before anything can overflow.
+ * contributes zero width: it is `flex: 1` with `min-width: 0` and no
+ * horizontal padding — a zero-basis flex item never shrinks below its own
+ * padding, so padding there would pin the strip and let the window controls
+ * clip (see `.titlebar-drag` in layout.css).
+ *
+ * Item visibility semantics: `hidden: true` means NOT in the flex row at all
+ * (no width, no flex-gap slot) — that is how the ⋮ affordance is budgeted
+ * while it is still hidden. A visible zero-width item, by contrast, still
+ * costs its two surrounding gap slots, which is exactly how the drag strip
+ * is budgeted.
  */
 
 /** Tolerance so sub-pixel rounding never reports a false overflow. */

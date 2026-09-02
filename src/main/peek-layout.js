@@ -11,6 +11,38 @@ function clampInRange(value, min, max) {
 }
 
 /**
+ * Ease-out cubic: fast start, gentle landing. Used as the progress curve for
+ * the peek collapse/expand window glide so the shape change feels like it
+ * "arrives" rather than stopping dead.
+ * @param {number} t - Linear progress in [0, 1]
+ * @returns {number} Eased progress in [0, 1]
+ */
+function easeOutCubic(t) {
+    const clamped = clampInRange(Number(t) || 0, 0, 1);
+    const inverted = 1 - clamped;
+    return 1 - inverted * inverted * inverted;
+}
+
+/**
+ * Per-field linear interpolation between two window bounds at progress `t`
+ * (already eased by the caller). Values round to integers because
+ * BrowserWindow.setBounds expects whole pixels.
+ * @param {{x:number,y:number,width:number,height:number}} from
+ * @param {{x:number,y:number,width:number,height:number}} to
+ * @param {number} t - Eased progress in [0, 1]
+ */
+function interpolateBounds(from, to, t) {
+    const progress = clampInRange(Number(t) || 0, 0, 1);
+    const mix = (a, b) => Math.round(a + (b - a) * progress);
+    return {
+        x: mix(from.x, to.x),
+        y: mix(from.y, to.y),
+        width: mix(from.width, to.width),
+        height: mix(from.height, to.height),
+    };
+}
+
+/**
  * Bounds for the collapsed peek strip: same top-left corner and width as the
  * expanded window, height capped at the strip height.
  */
@@ -72,4 +104,10 @@ function computeExpandedBounds(currentBounds, savedSize, workArea, constants) {
     };
 }
 
-module.exports = { computeCollapsedBounds, computeIconCollapsedBounds, computeExpandedBounds };
+module.exports = {
+    computeCollapsedBounds,
+    computeIconCollapsedBounds,
+    computeExpandedBounds,
+    easeOutCubic,
+    interpolateBounds
+};

@@ -10,6 +10,21 @@ const CONSTANTS = {
     TIMING: { PEEK_COLLAPSE_DELAY_MS: 10 },
 };
 
+// The same service with the window glide enabled: 60ms tween at 10ms ticks.
+// (The default CONSTANTS above omit PEEK_ANIMATION_MS on purpose — that is
+// the synchronous path every pre-animation test relies on.)
+const ANIMATED_CONSTANTS = {
+    PEEK_COLLAPSED_HEIGHT: 44,
+    PEEK_ICON_SIZE: 44,
+    MIN_FLOATING_WIDTH: 200,
+    MIN_FLOATING_HEIGHT: 320,
+    TIMING: {
+        PEEK_COLLAPSE_DELAY_MS: 10,
+        PEEK_ANIMATION_MS: 60,
+        PEEK_ANIMATION_TICK_MS: 10,
+    },
+};
+
 const WORK_AREA = { x: 0, y: 0, width: 1920, height: 1040 };
 
 function sleep(ms) {
@@ -19,6 +34,7 @@ function sleep(ms) {
 /** Minimal BrowserWindow double covering everything the service touches. */
 function fakeWindow({ focused = true, maximized = false, minimized = false } = {}) {
     const bounds = { x: 100, y: 100, width: 360, height: 500 };
+    const minSizeCalls = [];
     const win = {
         focused,
         maximized,
@@ -32,12 +48,16 @@ function fakeWindow({ focused = true, maximized = false, minimized = false } = {
         // service polls the cursor against these).
         getContentBounds: () => ({ ...bounds }),
         setBounds: (next) => Object.assign(bounds, next),
-        setMinimumSize: () => {},
+        // Recorded so tests can pin the minimum-size contract: the expand
+        // settle and the instant dock expand must hand the floating
+        // minimums back.
+        setMinimumSize: (width, height) => minSizeCalls.push([width, height]),
+        minSizeCalls,
     };
     return win;
 }
 
-function makeService({ win, peekOn = true, docked = false, screenApi, peekStyle } = {}) {
+function makeService({ win, peekOn = true, docked = false, screenApi, peekStyle, constants = CONSTANTS } = {}) {
     win = win || fakeWindow();
     // Mutable fakes so tests can model "settings changed" / "dock engaged"
     // after the service was created — mirroring the real update flow.
@@ -49,7 +69,7 @@ function makeService({ win, peekOn = true, docked = false, screenApi, peekStyle 
         getWindow: () => win,
         getSettings: () => settings,
         isDocked: () => flags.docked,
-        getConstants: () => CONSTANTS,
+        getConstants: () => constants,
         screenApi: screenApi || { getDisplayMatching: () => ({ workArea: WORK_AREA }) },
         onStateChange: (collapsed) => events.push(collapsed),
     });
@@ -343,5 +363,176 @@ test('a missing peekStyle falls back to the title strip', async () => {
     service.handleWindowBlur();
     await sleep(40);
     assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 360, height: 44 });
+});
+
+test('a null constants source still collapses and expands on the built-in fallbacks', async () => {
+    const { win, service, events } = makeService({ constants: null });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(230); // fallback grace (200ms) + margin
+    assert.equal(service.getState().collapsed, true);
+    assert.equal(win.getBounds().height, 44);
+    service.handlePointerEnter();
+    assert.equal(service.getState().collapsed, false);
+    assert.deepEqual(
+        win.getBounds(),
+        { x: 100, y: 100, width: 360, height: 500 },
+        'expand must not crash without a constants source'
+    );
+    assert.deepEqual(events, [true, false]);
+});
+
+// ========================================
+// ANIMATED GLIDE (TIMING.PEEK_ANIMATION_MS set)
+// ========================================
+// With the glide on, the window tweens between shapes instead of snapping.
+// The state machine decisions stay instant; only the geometry (and, for the
+// strip style, the renderer broadcast) is deferred to the settle.
+
+test('animated strip collapse: state flips at once, the broadcast waits for the settle', async () => {
+    const { win, service, events } = makeService({ constants: ANIMATED_CONSTANTS });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(30); // grace (10ms) fired; the glide is mid-flight
+    assert.equal(service.getState().collapsed, true, 'the decision is instant');
+    const midFlight = win.getBounds().height;
+    assert.ok(
+        midFlight > 44 && midFlight < 500,
+        `expected a mid-flight height, got ${midFlight}`
+    );
+    assert.deepEqual(events, [], 'the renderer is not told until the glide settles');
+    await sleep(200);
+    assert.equal(win.getBounds().height, 44, 'the glide lands on the strip');
+    assert.deepEqual(events, [true], 'the deferred broadcast fires at the settle');
+});
+
+test('animated icon collapse broadcasts immediately while the window glides', async () => {
+    const { win, service, events } = makeService({
+        constants: ANIMATED_CONSTANTS,
+        peekStyle: 'icon',
+    });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(30); // mid-flight
+    assert.deepEqual(events, [true], 'icon style flips the renderer class at once');
+    const midFlight = win.getBounds().width;
+    assert.ok(midFlight > 44 && midFlight < 360, `expected a mid-flight width, got ${midFlight}`);
+    await sleep(200);
+    assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 44, height: 44 });
+});
+
+test('a pointer re-entering mid-collapse aborts the glide and expands', async () => {
+    const { win, service, events } = makeService({ constants: ANIMATED_CONSTANTS });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(30); // mid-collapse
+    service.handlePointerEnter();
+    assert.equal(service.getState().collapsed, false);
+    assert.deepEqual(events, [false], 'the aborted collapse never broadcast collapsed=true');
+    await sleep(200);
+    assert.equal(win.getBounds().height, 500, 'the stale collapse tween must not finish');
+});
+
+test('blur during an expand glide saves the expand target, not mid-flight bounds', async () => {
+    const { win, service } = makeService({ constants: ANIMATED_CONSTANTS });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(200); // fully collapsed
+    service.handlePointerEnter(); // expand glide starts
+    service.handlePointerLeave(); // pointer out → the grace timer schedules a collapse
+    await sleep(30);              // the collapse fires mid-expand
+    assert.equal(service.getState().collapsed, true);
+    await sleep(200);
+    assert.equal(win.getBounds().height, 44);
+    service.handlePointerEnter(); // expand again
+    await sleep(200);
+    assert.deepEqual(
+        win.getBounds(),
+        { x: 100, y: 100, width: 360, height: 500 },
+        'the interrupted expand must not corrupt the saved size'
+    );
+});
+
+test('duplicate hover-expand triggers do not restart the in-flight glide', async () => {
+    const insideCursor = {
+        getDisplayMatching: () => ({ workArea: WORK_AREA }),
+        getCursorScreenPoint: () => ({ x: 150, y: 150 }),
+    };
+    const { win, service, events } = makeService({
+        constants: ANIMATED_CONSTANTS,
+        screenApi: insideCursor,
+    });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(200); // fully collapsed
+    service.handlePointerEnter(); // DOM feed fires first
+    service.pollPointer();        // OS feed lands the same instant
+    assert.equal(service.getState().collapsed, false);
+    assert.deepEqual(events, [true, false], 'exactly one expand broadcast');
+    await sleep(200);
+    assert.deepEqual(win.getBounds(), { x: 100, y: 100, width: 360, height: 500 });
+});
+
+test('style flip mid-collapse kills the stale tween and flushes the pending broadcast', async () => {
+    const { win, service, events, settings } = makeService({ constants: ANIMATED_CONSTANTS });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(30); // strip glide mid-flight, broadcast still pending
+    settings.peekStyle = 'icon';
+    service.setMode();
+    assert.deepEqual(
+        win.getBounds(),
+        { x: 100, y: 100, width: 44, height: 44 },
+        'reshaped to the icon instantly'
+    );
+    assert.deepEqual(events, [true], 'the pending strip broadcast flushed as collapsed');
+    await sleep(200);
+    assert.deepEqual(
+        win.getBounds(),
+        { x: 100, y: 100, width: 44, height: 44 },
+        'the cancelled strip tween must not keep ticking'
+    );
+    assert.equal(service.getState().collapsed, true);
+});
+
+test('dock engaging mid-glide takes the geometry over instantly', async () => {
+    const { win, service, events, flags } = makeService({ constants: ANIMATED_CONSTANTS });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(200); // fully collapsed
+    service.handlePointerEnter(); // expand glide in flight
+    flags.docked = true;          // the AppBar claims the geometry mid-glide
+    service.handleDockChanged();
+    assert.equal(service.getState().collapsed, false);
+    // The second `false` is the dock-handover expansion re-broadcast: the
+    // mid-glide expand never finished, so the dock engage expands instantly.
+    // A duplicate `false` is harmless — the renderer class flip is idempotent.
+    assert.deepEqual(events, [true, false, false]);
+    // `instant` must mean instant: the full bounds land in this same tick,
+    // with no glide left for the AppBar resize to fight.
+    assert.deepEqual(
+        win.getBounds(),
+        { x: 100, y: 100, width: 360, height: 500 },
+        'docked expand applies the full bounds synchronously'
+    );
+    assert.deepEqual(
+        win.minSizeCalls.at(-1),
+        [200, 320],
+        'floating minimums are restored the moment the dock takes over'
+    );
+    const handedOver = win.getBounds();
+    await sleep(200);
+    assert.deepEqual(win.getBounds(), handedOver, 'no peek glide ticks under the dock');
+});
+
+test('dispose cancels an in-flight glide', async () => {
+    const { win, service } = makeService({ constants: ANIMATED_CONSTANTS });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(30); // mid-flight
+    service.dispose();
+    const frozen = win.getBounds();
+    await sleep(100);
+    assert.deepEqual(win.getBounds(), frozen, 'no ticks after dispose');
 });
 

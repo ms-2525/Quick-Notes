@@ -300,7 +300,29 @@
     color: var(--accent);
     white-space: nowrap;
     flex-wrap: nowrap;
-    justify-content: flex-end;
+    /* Sideways safety valve: when the metadata row is wider than the bar
+       (narrow/docked windows) it scrolls horizontally instead of being
+       clipped. The scrollbar itself is never drawn (scrollbar-width +
+       the ::-webkit-scrollbar rule below); the plain mouse wheel is mapped
+       onto this scroll by renderer/wheel-scroll.js, and Shift+wheel or a
+       trackpad swipe scroll natively. */
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    /* flex-start, NOT flex-end: inside a scroll container flex-end pushes the
+       overflow past the LEFT edge, where it can never be scrolled into view.
+       With flex-start the overflow sits on the right and stays reachable;
+       when everything fits, this container hugs its content and the parent
+       .status-bar's flex-end keeps the same right-aligned look as before. */
+    justify-content: flex-start;
+}
+
+/* The hidden scrollbar: Chromium (Electron) needs the pseudo-element. */
+.metadata-display::-webkit-scrollbar {
+    display: none;
 }
 
 /* Metadata dot representation for narrow widths */

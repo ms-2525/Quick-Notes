@@ -689,6 +689,26 @@ function createSettingsController({
                 nudgeNumberSetting(d.dockWidthInput, -10, 'dockWidth');
             });
         }
+        if (d.defaultWidthStepUp) {
+            on(d.defaultWidthStepUp, 'click', () => {
+                nudgeNumberSetting(d.defaultWidthInput, 10, 'defaultWindowWidth');
+            });
+        }
+        if (d.defaultWidthStepDown) {
+            on(d.defaultWidthStepDown, 'click', () => {
+                nudgeNumberSetting(d.defaultWidthInput, -10, 'defaultWindowWidth');
+            });
+        }
+        if (d.defaultHeightStepUp) {
+            on(d.defaultHeightStepUp, 'click', () => {
+                nudgeNumberSetting(d.defaultHeightInput, 10, 'defaultWindowHeight');
+            });
+        }
+        if (d.defaultHeightStepDown) {
+            on(d.defaultHeightStepDown, 'click', () => {
+                nudgeNumberSetting(d.defaultHeightInput, -10, 'defaultWindowHeight');
+            });
+        }
 
         if (d.corruptedList) {
             on(d.corruptedList, 'click', event => {

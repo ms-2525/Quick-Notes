@@ -37,7 +37,15 @@ body {
     box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45), 0 1px 4px rgba(0, 0, 0, 0.25);
     overflow: hidden;
     box-sizing: border-box;
-    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    /* background-color is here so the "App icon" peek style can fade the
+       note surface away while the window glides shut (and fade it back on
+       expand) instead of snapping between painted and transparent. The
+       duration is the app's standard fast transition: it must land together
+       with the ~160ms peek glide — a slower fade here (0.3s) kept animating
+       long after the window had stopped moving and made the whole
+       collapse/expand feel sluggish. This rule also eases the focus
+       border/glow and transparency changes on the shell. */
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 /* Active window: brighter frame so focus is obvious on charcoal */

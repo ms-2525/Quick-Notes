@@ -10,6 +10,7 @@
         "check": "node scripts/check-source.js",
         "test": "node --test",
         "test:e2e": "playwright test",
+        "shots:settings": "node scripts/screenshot-settings.js",
         "verify": "npm run check && npm test && npm run build:assets",
         "prestart": "npm run build:assets",
         "start": "electron .",

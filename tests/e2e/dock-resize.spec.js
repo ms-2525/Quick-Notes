@@ -236,4 +236,78 @@ test.describe('Resize & dock mode', () => {
                 DOCK_TOGGLE_TIMEOUT
             );
         });
+
+    /**
+     * Regression test (the docked quick-menu bug): the Focus Mode quick menu
+     * used to offer "Resize Window" (and other titlebar actions) even while
+     * docked, where those actions are silent no-ops — the AppBar owns the
+     * window geometry there. The contract being tested:
+     *  - docked + focus mode: the menu hides the no-op actions entirely;
+     *  - the divider goes too when its whole item group disappears;
+     *  - actions that still work while docked stay usable.
+     */
+    test('focus mode quick menu hides actions that cannot work while docked',
+        async ({ session }) => {
+            test.setTimeout(90_000);
+            const { page } = session;
+            const dockBtn = page.locator('#sidebar-toggle-btn');
+            const appShell = page.locator('#app');
+
+            const initial = await session.getWindowGeometry();
+            const settings = session.settingsOnDisk();
+            const floatingWidth = settings?.defaultWindowWidth || DEFAULT_FLOATING_WIDTH;
+            const floatingHeight = settings?.defaultWindowHeight || DEFAULT_FLOATING_HEIGHT;
+
+            await dockBtn.click();
+            await expect(appShell, 'docked class applied')
+                .toHaveClass(/docked-mode/, { timeout: DOCK_TOGGLE_TIMEOUT });
+            await pollDockedSettled(session, initial.workArea, DOCK_TOGGLE_TIMEOUT);
+
+            try {
+                // Focus Mode on top of docked mode — the quick menu (⋮ in the
+                // title row) is the only titlebar control left.
+                await page.keyboard.press('F11');
+                await expect(appShell).toHaveClass(/focus-mode/);
+
+                await page.locator('#focus-menu-btn').click();
+                await expect(page.locator('#focus-menu-popup')).toBeVisible();
+
+                // Silent no-ops while docked: the menu must not offer them.
+                await expect(page.locator(
+                    '#focus-menu-popup [data-forward-target="#reset-size-btn-titlebar"]'
+                )).toBeHidden();
+                await expect(page.locator(
+                    '#focus-menu-popup [data-forward-target="#floating-top-toggle-btn"]'
+                )).toBeHidden();
+
+                // Resize Window was the only item after the divider — with it
+                // hidden, the divider must disappear as well.
+                await expect(
+                    page.locator('#focus-menu-popup .focus-menu-divider')
+                ).toBeHidden();
+
+                // Actions that still work while docked stay usable.
+                await expect(page.locator(
+                    '#focus-menu-popup [data-forward-target="#typewriter-toggle-btn"]'
+                )).toBeVisible();
+                await expect(page.locator(
+                    '#focus-menu-popup [data-forward-target="#sidebar-toggle-btn"]'
+                )).toBeVisible();
+
+                await page.keyboard.press('Escape');
+                await expect(page.locator('#focus-menu-popup')).toBeHidden();
+                await expect(appShell).toHaveClass(/focus-mode/);
+            } finally {
+                // Suite contract: every dock test ends undocked and floating.
+                // The dock button lives in the titlebar, which Focus Mode
+                // hides — leave focus mode first when it is still on.
+                const inFocusMode = await page.evaluate(
+                    () => document.querySelector('#app')?.classList.contains('focus-mode')
+                );
+                if (inFocusMode) await page.keyboard.press('F11');
+                await dockBtn.click();
+                await expect(appShell).not.toHaveClass(/docked-mode/, { timeout: DOCK_TOGGLE_TIMEOUT });
+                await pollFloatingSettled(session, floatingWidth, floatingHeight, DOCK_TOGGLE_TIMEOUT);
+            }
+        });
 });

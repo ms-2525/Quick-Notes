@@ -22,6 +22,11 @@ const CONSTANTS = {
     PEEK_COLLAPSED_HEIGHT: 44,
     // Peek "App icon" collapsed style: the collapsed window is a small square
     PEEK_ICON_SIZE: 44,
+    // Peek collapse/expand glide: the window tweens between its expanded and
+    // collapsed shapes instead of snapping (peek-service.js drives the ticks;
+    // peek-layout.js owns the interpolation math).
+    PEEK_ANIMATION_MS: 160,
+    PEEK_ANIMATION_TICK_MS: 16,
 
     // Window pinning: the Windows topmost "level" used for always-on-top.
     // 'screen-saver' claims the strongest seat in Windows' top layer — above

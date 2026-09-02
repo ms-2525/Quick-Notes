@@ -63,7 +63,7 @@ Electron Builder `files`: `main.js`, `preload.js`, `src/**/*` (explicitly exclud
 - Settings state + serialized settings updates
 - Screen-capture protection
 - Window controls and composition of services
-- Peek mode collapse/expand wiring (state machine in `peek-service.js`; collapsed geometry in `peek-layout.js` — a title-bar strip or, with the `peekStyle: "icon"` setting, a small app-icon square)
+- Peek mode collapse/expand wiring (state machine in `peek-service.js`; collapsed geometry + glide math in `peek-layout.js` — a title-bar strip or, with the `peekStyle: "icon"` setting, a small app-icon square). Collapse/expand glide the window between shapes over `PEEK_ANIMATION_MS`; any new decision cancels the in-flight tween, and the expand applies instantly while docked
 - Peek strip title drag handle: with peek + focus mode on (and not docked), `applyPeekTitleHandle` makes the note title a read-only window drag handle (`.peek-title-handle` in `shell.css`); re-decided on settings, focus-mode and dock changes
 - Always-on-top wiring: pins with the strong Windows topmost level (`ALWAYS_ON_TOP_LEVEL`, `'screen-saver'`) and re-claims the seat on blur/focus/restore (state machine in `always-on-top-service.js`), so a taskbar click or Start-menu flyout cannot leave a pinned window buried; no-ops while docked (the AppBar owns the z-order) or minimized
 - IPC registration (declarative handlers + some direct handlers using shared constants)
@@ -81,8 +81,8 @@ Services under `src/main/`:
 | `dock-service.js` | AppBar dock/undock/reposition/unregister |
 | `dock-layout.js` | Pure dock/floating geometry |
 | `window-bounds.js` | Floating placement and resize bounds |
-| `peek-layout.js` | Pure peek geometry: collapsed/expanded bounds clamped to the work area |
-| `peek-service.js` | Peek state machine: collapse on blur (200 ms grace), hover expand without focus, pin while focused |
+| `peek-layout.js` | Pure peek geometry: collapsed/expanded bounds clamped to the work area; glide math (`easeOutCubic`, `interpolateBounds`) |
+| `peek-service.js` | Peek state machine: collapse on blur (200 ms grace), hover expand without focus, pin while focused; cancellable window-bounds glide between the shapes |
 | `always-on-top-service.js` | Window pin state: applies `ALWAYS_ON_TOP_LEVEL` ('screen-saver' — above the taskbar), re-asserts on blur/focus/restore; no-ops while docked/minimized/unpinned |
 | `url-policy.js` | External URL protocol allow-list |
 | `appbar-protocol.js` / `appbar-args.js` / `powershell-runner.js` | PowerShell AppBar bridge |
@@ -113,11 +113,12 @@ Renderer must not import Electron, Node FS, or raw IPC.
 | `settings-helpers.js` | Settings compare helpers + panel bindings / live apply (`createSettingsController`) |
 | `reset-size.js` | Reset-size press decision: position cycle order + restart-after-pause rule |
 | `title-fit.js` | Overflow-only title fit for the Focus Mode title row and the peeked strip (`fitTitleInput` / `resetTitleFit`); never changes the font — the normal-mode settings font applies everywhere. Ellipsis class (row) vs horizontal-scroll widening (strip) |
-| `titlebar-overflow.js` | Pure titlebar overflow decision (`computeTitlebarOverflow`): which right-most buttons collapse into the ⋮ menu for a given width — collapses in order until the row fits, with a two-pass check that budgets the ⋮ button itself |
+| `titlebar-overflow.js` | Pure titlebar overflow decision (`computeTitlebarOverflow`): which right-most buttons collapse into the ⋮ menu for a given width — collapses in order until the row fits; the two-pass check models the hidden ⋮ as out-of-flow (no phantom gap slots) and the zero-width drag strip as in-flow (its flex-gap slots stay budgeted) |
 | `popup-position.js` | Pure anchored-popup placement (`computeAnchoredPopupPosition`): clamp inside the viewport, open above the anchor, flip below when out of headroom. Shared by the color palette (app.js) and the tag selector (tags.js) |
+| `wheel-scroll.js` | Vertical-wheel → horizontal-scroll translation for hidden-scrollbar strips (`scrollHorizontalOnWheel`); the status bar metadata row scrolls sideways with no visible scrollbar when it overflows |
 | `utils.js` | Normalization, escaping, relative time, sort |
 
-`app.js` still owns: state object, DOM refs, action handlers (select/pin/delete/restore/preview), shell chrome (reset size clicks — decision logic in `reset-size.js` —, dock splitter, safe-close), dock layout, focus mode, titlebar overflow wiring (measures the bar, applies `computeTitlebarOverflow` decisions, owns the ⋮ popup; buttons budgeted at their natural — cached — width even while collapsed, so the decision is idempotent per window width), save indicator, metadata, debounce scheduling, `flushPendingSave()`, Tiptap adapter calls, table context menu integration.
+`app.js` still owns: state object, DOM refs, action handlers (select/pin/delete/restore/preview), shell chrome (reset size clicks — decision logic in `reset-size.js` —, dock splitter, safe-close), dock layout, focus mode, titlebar overflow wiring (measures the bar, applies `computeTitlebarOverflow` decisions, owns the ⋮ popup; every measure re-probes the buttons' natural width in one synchronous batched reveal — no width cache, so the decision stays correct across the ≤240px compact breakpoint — and the ResizeObserver applies the decision synchronously, in the same frame as the resize), quick menus (the Focus Mode ⋮ and the titlebar ⋮ both forward item clicks to the real titlebar buttons — `renderQuickMenuItems` is the single source of item visibility: an item shows only when its action is available in the current mode (docked no-ops: Resize/Pin on Top/Show All Notes; focus-mode-hidden panels: Settings/Show All Notes) AND, for the ⋮ overflow, its button was collapsed; dividers hide when a neighboring item group went empty; re-derived at menu open, on every overflow re-measure and on dock changes), save indicator, metadata, debounce scheduling, `flushPendingSave()`, Tiptap adapter calls, table context menu integration.
 
 Settings: `createSettingsController` owns panel control wiring (transparency, dock width/side, fonts, typewriter, screen-capture hide, data folder open, image cleanup), `applyToUi` / `update` / `loadDataLocation`. App injects IPC and dock apply so live behaviour stays the same.
 
@@ -220,6 +221,8 @@ Other important constants:
 - `PEEK_COLLAPSED_HEIGHT`: 44 (height of the collapsed title-bar strip)
 - `PEEK_COLLAPSE_DELAY_MS`: 200 (grace period between blur and collapse)
 - `PEEK_ICON_SIZE`: 44 (side of the collapsed square in the "App icon" peek style)
+- `PEEK_ANIMATION_MS`: 160 (collapse/expand window glide; absent/0 = synchronous setBounds)
+- `PEEK_ANIMATION_TICK_MS`: 16 (glide tick interval)
 
 Settings file: `<userData>/settings.json` via `settings-store.js` (`.tmp` + rename). Updates serialized by `enqueueSettingsUpdate`.
 
@@ -472,9 +475,9 @@ Load order in HTML:
 |------|----------------|
 | `tokens.css` | CSS custom properties |
 | `shell.css` | Reset, shell, focus border, drag regions, dock shell |
-| `layout.css` | Titlebar, main layout, panels, focus mode, peek strip |
+| `layout.css` | Titlebar, main layout, panels (settings, trash), focus mode, peek strip |
 | `editor.css` | Editor / ProseMirror / lists / tables |
-| `chrome.css` | Status/bottom bars, popups, notification toast, settings/help/trash, controls |
+| `chrome.css` | Status/bottom bars, popups, notification toast, help panel, controls |
 | `responsive.css` | Narrow/docked and a11y overrides |
 
 Shared values → `tokens.css`. Window chrome → `shell.css`.
@@ -496,7 +499,7 @@ Suite under `test/` (run with `npm test`):
 | Renderer pure | `keyboard-shortcuts`, `reset-size`, `save-controller`, `notes-list`, `trash-list`, `tags`, `renderer-utils` |
 | Geometry / queue / close | `window-bounds`, `serial-queue`, `safe-close` |
 
-E2E: `tests/e2e/*.spec.js` (Playwright drives the real Electron app; isolated per-test user-data folder; helpers in `tests/helpers/`). Specs: boot, editor, editor-elements, editor-lists, editor-divider, close-integrity, notes, panels, trash, window-controls, focus-mode, peek-mode, dock-resize. The dock specs drive the real Windows AppBar and must poll for settled geometry — a one-shot bounds read right after a dock toggle can still see the pre-dock size. Every dock test ends undocked; app exit releases the AppBar. Collapsed titlebar buttons must be driven through the ⋮ overflow menu (`AppSession.toggleSettingsPanel()` tries the direct button, then falls back) — at the default 360px floating width the settings button starts collapsed, so clicking it directly is machine- and state-dependent.
+E2E: `tests/e2e/*.spec.js` (Playwright drives the real Electron app; isolated per-test user-data folder; helpers in `tests/helpers/`). Specs: boot, editor, editor-elements, editor-lists, editor-divider, close-integrity, notes, panels, trash, window-controls, focus-mode, peek-mode, dock-resize. The dock specs drive the real Windows AppBar and must poll for settled geometry — a one-shot bounds read right after a dock toggle can still see the pre-dock size. Every dock test ends undocked; app exit releases the AppBar. Collapsed titlebar buttons must be driven through the ⋮ overflow menu (`AppSession.toggleSettingsPanel()` tries the direct button, then falls back) — at the default 360px floating width the settings button starts collapsed, so clicking it directly is machine- and state-dependent. Visual checks: `node scripts/screenshot-settings.js` (`npm run shots:settings`) launches the app the same isolated way and saves Settings-popup interaction shots (open, hover, focus, toggle, docking select, compact) to `%TEMP%\quick-notes-settings-shots\` for pixel review — it is not part of `npm test`.
 
 Manual checks still needed for UX, multi-monitor dock, and screen-share.
 
@@ -516,6 +519,7 @@ Manual checks still needed for UX, multi-monitor dock, and screen-share.
 - Do not hand-edit generated bundles.
 - Titlebar overflow: a button's width must be budgeted even while it is collapsed — `updateTitlebarOverflow` keeps a natural-width cache (`titlebarNaturalWidths`) and re-derives the collapse set from the FULL `TITLEBAR_COLLAPSE_ORDER` on every measure, so the result is idempotent per width (measuring the live collapsed DOM would read 0 px and oscillate). The ⋮ button's visibility is owned solely by `collapsed.size > 0`; its popup close path must stay popup-only. The floating-visibility rule for `#reset-size-btn-titlebar` in `layout.css` must stay `display: flex` WITHOUT `!important` — an ID-specificity `!important` beats `.titlebar-btn.is-collapsed`, the button could never actually hide, and the collapse decision would permanently disagree with the rendered row (root cause of the measure-oscillation bug).
 - Peek strip title: the drag-handle state must stay keyed to "peek + focus + not docked" (`applyPeekTitleHandle` in app.js) — never to `peek-collapsed`, or it would flip mid-click when the pin expands the strip. The row's ⋮/✕ buttons must keep their `no-drag` rule, and no ID-specificity `!important` app-region/visibility rule may target `#note-title-input` or `#title-char-counter` — it would silently defeat the `.peek-title-handle` drag region (same hazard class as the titlebar-overflow `!important` bug).
+- Peek glide: the tween is a visual layer over the state machine — `collapsed` flips at the decision, every re-decision cancels the in-flight tween, `collapseNow` returns early when already collapsed, and a blur mid-expand saves the expand TARGET (never mid-flight bounds) as `savedSize`. The renderer broadcast is timed per style: icon = immediate, strip = at the settle (flushed by a mid-glide style flip). With `PEEK_ANIMATION_MS` absent the tween is a synchronous `setBounds` — the unit tests and the docked expand path depend on that. A dock engage during any in-flight glide (even a mid-expand, where `collapsed` is already false) lands the full expanded shape instantly before the handover. `#peek-icon` is sized by the `--peek-icon-size` token and popped in over `--peek-icon-pop-ms`, both fed at runtime from `PEEK_ICON_SIZE` / `PEEK_ANIMATION_MS` in app.js; do not hardcode the pixel size or pop duration in CSS. The `.app` surface fade uses `--transition-fast` (0.15s) so it lands with the glide instead of trailing it — a slower fade there makes the collapse feel sluggish after the window has already stopped. Peek's own bounds writes never pass Electron's `setBounds` animate flag — the glide owns the motion and `instant` must mean instant on every platform.
 - Prefer deep modules at existing seams (`src/main/*`, `src/renderer/*`, `src/editor/*`) over growing `main.js` / `app.js` with untestable logic.
 
 ---

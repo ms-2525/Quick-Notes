@@ -4,6 +4,9 @@
 @media (prefers-reduced-motion: reduce) {
     * {
         transition-duration: 0.01ms !important;
+        /* Covers the peek icon pop-in (keyframes, not a transition). The
+           main-process window glide is a functional geometry change and stays. */
+        animation-duration: 0.01ms !important;
     }
 }
 
@@ -11,24 +14,43 @@
     .settings-panel {
         top: calc(var(--titlebar-height) + 2px);
         right: 4px;
-        width: calc(100% - 8px);
-        padding: 6px;
-        gap: 6px;
+        padding: 0 6px 6px;
+    }
+
+    .settings-panel-header {
+        margin: 0 -6px 8px;
+        padding: 10px 10px 8px;
+    }
+
+    .settings-section {
+        padding: 8px 9px 9px;
+    }
+
+    .settings-section + .settings-section {
+        margin-top: 8px;
     }
 
     .setting-row {
-        font-size: 9px;
-        gap: 3px;
+        font-size: 11px;
+        gap: 8px;
     }
 
     .setting-input {
         height: 24px;
-        font-size: 10px;
+        font-size: 11px;
         padding: 0 6px;
     }
 
+    select.setting-input {
+        width: 116px;
+    }
+
+    .setting-number-wrap .setting-input {
+        width: 54px;
+    }
+
     .stepper-controls {
-        width: 22px;
+        width: 18px;
     }
 }
 
@@ -56,9 +78,11 @@
         margin-right: 0;
     }
 
-    .titlebar-drag {
-        padding: 0 1px;
-    }
+    /* (The old `.titlebar-drag { padding: 0 1px }` override was removed:
+        the drag strip must carry no horizontal padding at all — a
+        zero-basis flex item never shrinks below its padding, which pinned
+        the strip and pushed the window controls out of the titlebar.
+        See .titlebar-drag in layout.css.) */
 
     .win-controls {
         gap: 1px;
@@ -248,9 +272,9 @@
 .app.docked-mode .metadata-display {
     gap: 4px;
     font-size: 9px;
-    width: 100%;
-    justify-content: flex-end;
-    overflow: hidden;
+    /* No width / justify-content / overflow overrides here on purpose: the
+       base .metadata-display rule (chrome.css) owns scroll-when-overflow, so
+       the narrow docked strip scrolls sideways instead of clipping. */
 }
 
 /* Bottom bar - DOCKED MODE */

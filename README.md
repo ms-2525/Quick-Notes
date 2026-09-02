@@ -14,8 +14,9 @@ If behavior and documentation ever conflict, treat **source code and tests** as 
 - Provides a floating window and a docked sidebar mode.
 - Lets the docked app reserve screen-edge space through the Windows AppBar API.
 - A pinned floating window stays above the taskbar and Start-menu pop-ups: if you click the taskbar while the note is pinned (including in peek mode), the note automatically re-claims its topmost seat instead of staying hidden behind the taskbar.
+- The status bar (character count, created/updated dates) scrolls sideways when it is wider than the window — no scrollbar is shown. Scroll with the mouse wheel, Shift+wheel, or a trackpad swipe.
 - Supports pinned notes, note search, tag filtering (up to 3 tags per note), Trash, restore, permanent delete, automatic pruning of Trash files older than 35 days, and recovery of corrupted note files (Settings → Note recovery).
-- Supports focus mode, peek mode (the floating window collapses when it loses focus — to its title bar by default, or to a small app-icon square via Settings → Peek Mode → Collapsed Style), typewriter scrolling, font size, font color, and window transparency settings.
+- Supports focus mode, peek mode (the floating window collapses when it loses focus — to its title bar by default, or to a small app-icon square via Settings → Peek Mode → Collapsed Style; both collapse and expand animate with a short, smooth glide, and the app-icon style pops in with a small fade), typewriter scrolling, font size, font color, and window transparency settings.
 - Saves pasted images under the notes data folder and inserts `file://` image links.
 - Opens note links in the system browser after main-process URL validation (`http` / `https` only).
 - Opens stored note HTML files from the notes list.
@@ -131,12 +132,13 @@ The titlebar buttons never shrink or clip — they keep their size, and when the
 - Menu items forward to the real buttons — picking **Settings** opens the settings panel, **Peek Mode** toggles peek, **Resize Window** runs the reset-size cycle — exactly as if you had clicked the button itself.
 - Making the window wider again restores the real buttons and retires the ⋮ automatically.
 - Window controls (minimize / maximize / close) always stay visible and never collapse.
+- The switch always happens in time: a button is either fully visible or fully in the menu — nothing is ever halfway clipped, and the window controls keep their reserved space all the way down to the smallest window size (200 px).
 - At the default floating width (360 px) the three right-most buttons — **Reset Window Size, Settings, Peek Mode** — start collapsed. That is why Peek Mode is turned on via **⋮ → Peek Mode** at this size; the keyboard-first can still reach every control through the menu.
 - Focus mode has its own quick menu (see below); docked mode hides its buttons as before — the ⋮ only manages the floating titlebar.
 
 ## Focus Mode and Peek Mode
 
-**Focus mode** (`F11`, the titlebar button, or the ✕ in the title row) hides the titlebar, sidebar, and bottom bars for distraction-free writing; `Esc` or `F11` leaves it. The note title sits in its own row directly above the editor — no gap, the row's bottom border is the divider — flanked by a small **✕** (exit) and a **⋮ quick menu** that mirrors every hidden titlebar control: Typewriter Mode, Peek Mode, Pin on Top, Dock to Edge, Show All Notes, Resize Window, and Settings (toggle entries show a dot when on). The note title keeps the same left-aligned font it has in normal mode (including your Settings font size); a long title clips with an ellipsis so the row never breaks. The editor sits nearly edge-to-edge — just a 4px hair of space on every side — so virtually the whole window is writing space (the value lives in `--focus-mode-edge-gap` in `src/styles/tokens.css`).
+**Focus mode** (`F11`, the titlebar button, or the ✕ in the title row) hides the titlebar, sidebar, and bottom bars for distraction-free writing; `Esc` or `F11` leaves it. The note title sits in its own row directly above the editor — no gap, the row's bottom border is the divider — flanked by a small **✕** (exit) and a **⋮ quick menu** that mirrors the hidden titlebar controls that still work there: Typewriter Mode, Peek Mode, Pin on Top, Dock to Edge, and Resize Window (toggle entries show a dot when on). Actions that cannot do anything in the current mode are hidden automatically — Settings and Show All Notes are normal-mode actions (their panels are hidden in Focus Mode), and while docked the AppBar owns the window geometry, so Resize Window and Pin on Top drop out too. The note title keeps the same left-aligned font it has in normal mode (including your Settings font size); a long title clips with an ellipsis so the row never breaks. The editor sits nearly edge-to-edge — just a 4px hair of space on every side — so virtually the whole window is writing space (the value lives in `--focus-mode-edge-gap` in `src/styles/tokens.css`).
 
 **Peek mode** (titlebar chevrons toggle, remembered across restarts) keeps the window out of the way while you work elsewhere:
 

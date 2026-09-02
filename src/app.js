@@ -28,6 +28,7 @@ const { createTrashListController } = require('./renderer/trash-list.js');
 const { createSettingsController } = require('./renderer/settings-helpers.js');
 const { createTagsController } = require('./renderer/tags.js');
 const { resolveResetSizePress } = require('./renderer/reset-size.js');
+const { scrollHorizontalOnWheel } = require('./renderer/wheel-scroll.js');
 
 const DEFAULT_SETTINGS = { ...CONSTANTS.DEFAULT_SETTINGS };
 
@@ -155,7 +156,11 @@ const dom = {
     dockWidthStepUp: document.getElementById('dock-width-step-up'),
     dockWidthStepDown: document.getElementById('dock-width-step-down'),
     defaultWidthInput: document.getElementById('default-width-input'),
+    defaultWidthStepUp: document.getElementById('default-width-step-up'),
+    defaultWidthStepDown: document.getElementById('default-width-step-down'),
     defaultHeightInput: document.getElementById('default-height-input'),
+    defaultHeightStepUp: document.getElementById('default-height-step-up'),
+    defaultHeightStepDown: document.getElementById('default-height-step-down'),
     dataLocationPath: document.getElementById('data-location-path'),
     backupStatus: document.getElementById('backup-status'),
     corruptedList: document.getElementById('corrupted-list'),
@@ -343,7 +348,11 @@ const settingsController = createSettingsController({
         defaultFontSizeStepUp: dom.defaultFontSizeStepUp,
         defaultFontSizeStepDown: dom.defaultFontSizeStepDown,
         defaultWidthInput: dom.defaultWidthInput,
+        defaultWidthStepUp: dom.defaultWidthStepUp,
+        defaultWidthStepDown: dom.defaultWidthStepDown,
         defaultHeightInput: dom.defaultHeightInput,
+        defaultHeightStepUp: dom.defaultHeightStepUp,
+        defaultHeightStepDown: dom.defaultHeightStepDown,
         typewriterModeToggle: dom.typewriterModeToggle,
         typewriterToggleBtn: dom.typewriterToggleBtn,
         transparencyStepUp: dom.transparencyStepUp,
@@ -425,6 +434,9 @@ const settingsController = createSettingsController({
 // ========================================
 function setFocusMenuVisible(visible) {
     if (!dom.focusMenuPopup) return;
+    // Re-derive item visibility from the current mode before showing, so a
+    // dock/focus change since the last open can never leave stale entries.
+    if (visible) renderQuickMenuItems(dom.focusMenuPopup);
     dom.focusMenuPopup.hidden = !visible;
     if (visible) syncFocusMenuState();
 }
@@ -445,6 +457,82 @@ function syncFocusMenuState(root = dom.focusMenuPopup) {
         const target = document.querySelector(item.dataset.toggleTarget);
         item.classList.toggle('is-on', Boolean(target?.classList.contains('active')));
     });
+}
+
+// --- Quick-menu item availability -------------------------------------------
+// Both quick menus (Focus Mode ⋮ + titlebar ⋮) forward clicks to the real
+// titlebar buttons. An item must only be offered when its action can still
+// show something in the CURRENT mode — otherwise the click "works" invisibly:
+// Settings opened a panel Focus Mode hides, Show All Notes hid the editor
+// along with the notes panel (a blank window), and while docked Resize
+// Window / Pin on Top / Show All Notes are silent no-ops.
+
+/**
+ * Actions that are silent no-ops while docked: the AppBar owns the window
+ * geometry and z-order there, and the notes list is always visible.
+ * (Their real handlers early-return on `state.isDocked`.)
+ */
+const DOCKED_NOOP_ACTION_IDS = new Set([
+    'reset-size-btn-titlebar',
+    'floating-top-toggle-btn',
+    'notes-view-btn',
+]);
+
+/**
+ * Actions whose destination panels Focus Mode hides by design
+ * (`.app.focus-mode .settings-panel` / `.notes-panel` are display:none
+ * in layout.css). Reached via the titlebar ⋮ menu's mirrored items.
+ */
+const FOCUS_MODE_UNREACHABLE_ACTION_IDS = new Set([
+    'settings-btn',
+    'notes-view-btn',
+]);
+
+/** Can the mirrored action actually show something right now? */
+function isQuickMenuActionAvailable(button) {
+    if (!button) return false;
+    if (state.isDocked && DOCKED_NOOP_ACTION_IDS.has(button.id)) return false;
+    if (state.isFocusMode && FOCUS_MODE_UNREACHABLE_ACTION_IDS.has(button.id)) return false;
+    return true;
+}
+
+/**
+ * Sync one quick menu's items with reality. A forwarded item stays visible
+ * only when the action is available in the current mode AND — for the
+ * titlebar ⋮ overflow menu only (`collapsedIds` given) — its button was
+ * actually collapsed into the menu. A divider survives only while the item
+ * groups on BOTH of its sides kept a visible item, so whole groups
+ * disappearing never leave a dangling separator.
+ */
+function renderQuickMenuItems(root, collapsedIds = null) {
+    if (!root) return;
+    const collapsed = collapsedIds ? new Set(collapsedIds) : null;
+    root.querySelectorAll('[data-forward-target]').forEach((item) => {
+        const targetId = (item.dataset.forwardTarget || '').slice(1);
+        const collapsedAway = collapsed !== null && !collapsed.has(targetId);
+        item.hidden = collapsedAway || !isQuickMenuActionAvailable(document.getElementById(targetId));
+    });
+
+    // Split the popup into sections at the dividers, then keep a divider
+    // only when both of its neighboring sections still show an item.
+    const sections = [[]];
+    for (const child of root.children) {
+        if (child.classList.contains('focus-menu-divider')) {
+            sections.push([]);
+        } else {
+            sections[sections.length - 1].push(child);
+        }
+    }
+    const sectionHasVisibleItem = sections.map((section) =>
+        section.some((el) => el.matches('[data-forward-target]') && !el.hidden));
+    let dividerIndex = 0;
+    for (const child of root.children) {
+        if (!child.classList.contains('focus-menu-divider')) continue;
+        const before = sectionHasVisibleItem[dividerIndex] ?? false;
+        const after = sectionHasVisibleItem[dividerIndex + 1] ?? false;
+        child.hidden = !(before && after);
+        dividerIndex += 1;
+    }
 }
 
 /** Land the editor viewport at the end of the document — used when the notes
@@ -507,18 +595,10 @@ const TITLEBAR_COLLAPSE_ORDER = [
 let titlebarOverflowFrame = null;
 
 /**
- * Natural (uncollapsed) outer widths of titlebar buttons, remembered while a
- * button is visible. A collapsed button reads as display:none (0px) — without
- * this cache the next measure would think it vanished and wrongly un-collapse
- * the row. Keyed by element id; refreshed every time a button is measured
- * visible.
- */
-const titlebarNaturalWidths = new Map();
-
-/**
  * Measure the titlebar and collapse the buttons that no longer fit into the
- * ⋮ overflow menu. Runs on every window/dock resize (via ResizeObserver),
- * focus-mode enter/exit and dock enter/exit.
+ * ⋮ overflow menu. Runs on every window/dock resize (via ResizeObserver —
+ * applied synchronously, in the same frame as the resize), focus-mode
+ * enter/exit and dock enter/exit.
  */
 function updateTitlebarOverflow() {
     const bar = dom.titlebar;
@@ -531,91 +611,112 @@ function updateTitlebarOverflow() {
         return;
     }
 
-    // `.is-hidden` marks buttons hidden by OTHER features (docked mode) —
-    // they stay out of the budget entirely. Buttons this feature collapsed
-    // (`.is-collapsed`, or the ⋮ affordance before its first reveal) must
-    // still be budgeted at their natural width: a collapsed button must not
-    // look like it vanished, or the next measure would wrongly un-collapse
-    // the row and the collapse decision would never settle.
-    const isOwnCollapsed = (el) =>
-        el.classList.contains('is-collapsed') ||
-        (el === dom.titlebarOverflowBtn && !el.classList.contains('is-visible'));
-
-    const measureItems = (elements) => elements.map((el) => {
-        const style = getComputedStyle(el);
-        const excluded = el.classList.contains('is-hidden') ||
-            (!isOwnCollapsed(el) && style.display === 'none');
-        if (excluded) {
-            return { id: el.id, hidden: true, outerWidth: 0 };
-        }
-        if (style.display !== 'none') {
-            const naturalWidth = el.offsetWidth
-                + parseFloat(style.marginLeft || '0')
-                + parseFloat(style.marginRight || '0');
-            if (naturalWidth > 0) titlebarNaturalWidths.set(el.id, naturalWidth);
-            return { id: el.id, hidden: false, outerWidth: naturalWidth };
-        }
-        // Collapsed by this feature: budget the last known natural width, and
-        // probe it once (reveal for a single synchronous read) when the cache
-        // is still cold — this is how the ⋮ button gets its width measured
-        // before it is ever shown.
-        let naturalWidth = titlebarNaturalWidths.get(el.id) || 0;
-        if (!naturalWidth) {
-            el.style.display = 'flex';
-            const probeStyle = getComputedStyle(el);
-            naturalWidth = el.offsetWidth
-                + parseFloat(probeStyle.marginLeft || '0')
-                + parseFloat(probeStyle.marginRight || '0');
-            el.style.display = '';
-            if (naturalWidth > 0) titlebarNaturalWidths.set(el.id, naturalWidth);
-        }
-        return { id: el.id, hidden: false, outerWidth: naturalWidth };
-    });
-
     const buttons = TITLEBAR_COLLAPSE_ORDER
         .map(id => document.getElementById(id))
         .filter(Boolean);
+    // The drag strip's id and class are both `titlebar-drag` (index.html).
+    // (A previous `.drag-area` selector here matched nothing, which silently
+    // dropped the strip — and its two flex-gap slots — from the fit budget.)
+    const dragStrip = document.getElementById('titlebar-drag');
     const winControls = bar.querySelector('.win-controls');
-    const dragStrip = bar.querySelector('.drag-area');
     const saveIndicator = document.getElementById('save-indicator');
+
+    // Buttons collapsed by THIS feature (`.is-collapsed`) and the not-yet
+    // revealed ⋮ affordance are display:none at measure time, but the budget
+    // needs their NATURAL width. Probe them in one batch: reveal → measure →
+    // restore all happen inside this single synchronous turn, so nothing is
+    // painted mid-probe (no flicker) and the widths are never stale — the
+    // ≤240px compact breakpoint resizes every button, and a width remembered
+    // from the other regime would under-reserve the row on the way back up
+    // and let the window controls clip before the next measure reacts.
+    const revealedButtons = [];
+    buttons.forEach((el) => {
+        if (el.classList.contains('is-collapsed')) {
+            el.classList.remove('is-collapsed');
+            revealedButtons.push(el);
+        }
+    });
+    const overflowBtnWasHidden = !dom.titlebarOverflowBtn.classList.contains('is-visible');
+    if (overflowBtnWasHidden) {
+        // Inline `flex` beats the base `display: none` (no !important there;
+        // the probe is undone right after measuring).
+        dom.titlebarOverflowBtn.style.display = 'flex';
+    }
+
+    /**
+     * Outer width = border-box width + horizontal margins, measured
+     * fractionally — offsetWidth rounds to whole pixels, which under-reserves
+     * the row on fractional display scales (Windows 125% / 150%).
+     */
+    const measureItems = (elements) => elements.map((el) => {
+        const style = getComputedStyle(el);
+        // `.is-hidden` marks items hidden by OTHER features (docked mode);
+        // any other display:none element is genuinely out of the row. Own-
+        // collapsed buttons were revealed above, so they measure here.
+        if (el.classList.contains('is-hidden') || style.display === 'none') {
+            return { id: el.id, hidden: true, outerWidth: 0 };
+        }
+        const rect = el.getBoundingClientRect();
+        return {
+            id: el.id,
+            hidden: false,
+            outerWidth: rect.width
+                + (parseFloat(style.marginLeft) || 0)
+                + (parseFloat(style.marginRight) || 0),
+        };
+    });
 
     const collapsible = measureItems(buttons);
     const winControlsItem = winControls ? measureItems([winControls])[0] : null;
     const overflowItem = measureItems([dom.titlebarOverflowBtn])[0];
     const fixedItems = [
+        // The drag strip is a pure spacer whose guaranteed floor is 0 width
+        // (flex: 1, min-width: 0, no horizontal padding — see .titlebar-drag
+        // in layout.css). It never leaves the row, so it still costs its
+        // flex-gap slots; listing it at width 0 keeps those slots in the
+        // budget without reserving any strip space.
         dragStrip ? { id: dragStrip.id, hidden: false, outerWidth: 0 } : null,
         saveIndicator ? measureItems([saveIndicator])[0] : null,
-        { id: overflowItem.id, hidden: false, outerWidth: 0 },
+        overflowItem,
         winControlsItem,
     ].filter(Boolean);
 
-    // Decide from the FULL order on every measure: all buttons are budgeted at
-    // their natural width (see measureItems), so the desired collapse set is
+    // Undo the probe — still inside the same turn, before any paint.
+    // applyTitlebarOverflow below re-establishes the final collapsed set.
+    revealedButtons.forEach(el => el.classList.add('is-collapsed'));
+    if (overflowBtnWasHidden) dom.titlebarOverflowBtn.style.display = '';
+
+    // Decide from the FULL order on every measure: every button is budgeted
+    // at its freshly probed natural width, so the desired collapse set is
     // re-derivable from scratch and the outcome is stable — re-running the
     // measure never flips buttons in and out of the menu.
     const collapseOrder = TITLEBAR_COLLAPSE_ORDER;
 
-    // Two passes: pass 1 pretends the ⋮ affordance is not shown (0px) — if the
-    // row fits without it, nothing needs to collapse. Otherwise pass 2
-    // re-checks with the ⋮ budgeted at its natural (cached) width, so the
-    // decision already reserves room for the affordance it is about to reveal.
+    // Two passes over the same measured widths:
+    //  - pass 1 models the row with every button visible and the ⋮ NOT in
+    //    flow (hidden → no width, no flex-gap slot). If that row fits,
+    //    nothing needs to collapse and the ⋮ stays hidden.
+    //  - pass 2 models the row with the ⋮ revealed at its natural width, so
+    //    the decision already reserves room (width + one extra flex-gap
+    //    slot) for the affordance it is about to show. (The old pass 1 kept
+    //    the hidden ⋮ in flow at 0px, which over-reserved its gap slots.)
     const barStyle = getComputedStyle(bar);
     const gap = parseFloat(barStyle.columnGap || barStyle.gap || '0');
     const available = bar.clientWidth
         - parseFloat(barStyle.paddingLeft || '0')
         - parseFloat(barStyle.paddingRight || '0');
 
-    const measure = overflowBtnOuterWidth => computeTitlebarOverflow({
+    const measure = overflowBtnInFlow => computeTitlebarOverflow({
         availableWidth: available,
         gap,
         collapsible,
         fixed: fixedItems.map(item => item.id === overflowItem.id
-            ? { ...item, outerWidth: overflowBtnOuterWidth }
+            ? { ...item, hidden: !overflowBtnInFlow }
             : item),
         collapseOrder,
     });
 
-    const collapsedIds = measure(0).length > 0 ? measure(overflowItem.outerWidth) : [];
+    const collapsedIds = measure(false).length > 0 ? measure(true) : [];
     applyTitlebarOverflow(collapsedIds);
 }
 
@@ -630,10 +731,9 @@ function applyTitlebarOverflow(collapsedIds) {
         document.getElementById(id)?.classList.toggle('is-collapsed', collapsed.has(id));
     });
 
-    dom.titlebarOverflowPopup?.querySelectorAll('[data-forward-target]').forEach((item) => {
-        const targetId = (item.dataset.forwardTarget || '').slice(1);
-        item.hidden = !collapsed.has(targetId);
-    });
+    // Items mirror the collapsed buttons AND the current mode's availability
+    // (see renderQuickMenuItems) — a docked window must not offer Resize.
+    renderQuickMenuItems(dom.titlebarOverflowPopup, collapsedIds);
 
     // The ⋮ button is the affordance for collapsed buttons: it shows whenever
     // at least one button is collapsed, even while its popup is closed.
@@ -662,7 +762,7 @@ function setTitlebarOverflowMenuVisible(visible) {
 
 const isTitlebarOverflowMenuVisible = () => Boolean(dom.titlebarOverflowPopup && !dom.titlebarOverflowPopup.hidden);
 
-/** Coalesce repeated resizes into one measurement per animation frame. */
+/** Coalesce out-of-band re-measures (focus/dock toggles) into one per frame. */
 function scheduleTitlebarOverflowUpdate() {
     if (titlebarOverflowFrame) {
         cancelAnimationFrame(titlebarOverflowFrame);
@@ -679,7 +779,13 @@ function scheduleTitlebarOverflowUpdate() {
  */
 function setupTitlebarOverflow() {
     if (dom.titlebar && typeof ResizeObserver !== 'undefined') {
-        new ResizeObserver(scheduleTitlebarOverflowUpdate).observe(dom.titlebar);
+        // Apply the decision SYNCHRONOUSLY in the observer callback:
+        // ResizeObserver fires after layout but before paint, so the collapse
+        // classes land in the same frame as the resize. A rAF hop here would
+        // paint one full frame of the overflowed row on every resize step —
+        // the window controls visibly stick out before the ⋮ reaction lands.
+        // (Out-of-band callers keep the rAF scheduler above.)
+        new ResizeObserver(() => updateTitlebarOverflow()).observe(dom.titlebar);
     }
     scheduleTitlebarOverflowUpdate();
 }
@@ -722,6 +828,7 @@ async function init() {
     initializeRichEditor();
     bindEventListeners();
     setupTitlebarOverflow();
+    applyPeekTokens();
     
     // Listen for window maximize/restore events from main process
     if (hasApiMethod('onWindowStateChanged')) {
@@ -1314,6 +1421,13 @@ function bindTagAndMetadataEvents() {
         on(dom.metaUpdated, 'click', () => dom.metadataDisplay?.classList.toggle('show-updated-dot'));
         on(dom.metaUpdatedDot, 'click', () => dom.metadataDisplay?.classList.remove('show-updated-dot'));
     }
+
+    // The metadata row scrolls sideways when it is wider than the bar and its
+    // scrollbar is hidden — map a plain vertical mouse wheel onto that scroll
+    // (decision logic lives in renderer/wheel-scroll.js and is unit-tested).
+    on(dom.metadataDisplay, 'wheel', (event) => {
+        scrollHorizontalOnWheel(dom.metadataDisplay, event);
+    });
 }
 
 function toggleNotesCollapse() {
@@ -1495,6 +1609,10 @@ function runKeyboardShortcutAction(action) {
             wrapSelection('underline');
             return;
         case 'focusSearch':
+            // Focus Mode hides the notes panel and the search input —
+            // switching views there would blank the window, so the shortcut
+            // stays a no-op until Focus Mode is left.
+            if (state.isFocusMode) return;
             if (!state.isDocked && !state.showNotesOnlyMode) {
                 state.showNotesOnlyMode = true;
                 applyDockLayout();
@@ -1823,7 +1941,10 @@ async function toggleSidebarMode() {
 }
 
 function toggleUndockedNotesView() {
-    if (state.isDocked) return;
+    // Docked windows always show the notes list, and Focus Mode hides the
+    // notes panel by design — flipping the view there would hide the editor
+    // AND the panel (a blank window). Both are no-op guards, not errors.
+    if (state.isDocked || state.isFocusMode) return;
     const returningToEditor = state.showNotesOnlyMode;
     state.showNotesOnlyMode = !state.showNotesOnlyMode;
     applyDockLayout();
@@ -1882,6 +2003,26 @@ function applyPeekTitleHandle() {
     // the input's blur handler commits the pending rename as usual.
     if (active && document.activeElement === dom.noteTitleInput) {
         dom.noteTitleInput.blur();
+    }
+}
+
+// --- Peek presentation tokens ----------------------------------------------
+// The collapsed icon must match the main process exactly, in geometry AND in
+// time: PEEK_ICON_SIZE drives the collapsed window bounds (peek-layout.js) and
+// PEEK_ANIMATION_MS drives the collapse/expand glide (peek-service.js), while
+// layout.css sizes #peek-icon with --peek-icon-size and pops it in over
+// --peek-icon-pop-ms. Feeding both tokens from the same constants keeps the
+// CSS halves of the choreography from ever drifting out of step with the
+// window — the icon finishes popping exactly as the glide settles.
+function applyPeekTokens() {
+    if (!dom.app) return;
+    const size = Number(CONSTANTS.PEEK_ICON_SIZE);
+    if (Number.isFinite(size) && size > 0) {
+        dom.app.style.setProperty('--peek-icon-size', `${Math.round(size)}px`);
+    }
+    const glideMs = Number(CONSTANTS.TIMING.PEEK_ANIMATION_MS);
+    if (Number.isFinite(glideMs) && glideMs > 0) {
+        dom.app.style.setProperty('--peek-icon-pop-ms', `${Math.round(glideMs)}ms`);
     }
 }
 
@@ -2021,6 +2162,10 @@ function applyDockLayout() {
     // Docking changes which buttons exist and hides the window controls —
     // the overflow decision must be made against the new layout.
     scheduleTitlebarOverflowUpdate();
+    // Docking also changes which quick-menu actions can do anything (Resize,
+    // Pin on Top, Show All Notes become no-ops) — re-derive the focus menu's
+    // items even while it is closed, so reopening never shows stale entries.
+    renderQuickMenuItems(dom.focusMenuPopup);
 
     // Docked windows are never draggable (the AppBar owns geometry) — hand
     // the title back to editing there.

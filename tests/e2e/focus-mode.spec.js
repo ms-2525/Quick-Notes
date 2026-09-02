@@ -150,6 +150,17 @@ test.describe('Focus mode', () => {
         await page.locator('#focus-menu-btn').click();
         await expect(page.locator('#focus-menu-popup')).toBeVisible();
 
+        // Panels are hidden by design in Focus Mode, so the actions that
+        // would open them (Settings, Show All Notes) must not be offered at
+        // all — forwarding their clicks used to open them invisibly, and
+        // Show All Notes even blanked the window.
+        await expect(
+            page.locator('#focus-menu-popup [data-forward-target="#settings-btn"]')
+        ).toHaveCount(0);
+        await expect(
+            page.locator('#focus-menu-popup [data-forward-target="#notes-view-btn"]')
+        ).toHaveCount(0);
+
         // Typewriter starts off: no dot. Picking it flips the REAL titlebar
         // button (one implementation of the action) and closes the menu.
         // Scoped to #focus-menu-popup: the titlebar ⋮ overflow menu hosts a
@@ -172,11 +183,6 @@ test.describe('Focus mode', () => {
         await page.keyboard.press('Escape');
         await expect(page.locator('#focus-menu-popup')).toBeHidden();
         await expect(page.locator('#app')).toHaveClass(/focus-mode/);
-
-        // Plain commands forward too: Settings opens the settings panel.
-        await page.locator('#focus-menu-btn').click();
-        await page.locator('#focus-menu-popup .focus-menu-item[data-forward-target="#settings-btn"]').click();
-        await expect(page.locator('#settings-panel')).toHaveClass(/visible/);
     });
 
     test('title row touches the body and hosts the exit ✕ and quick-menu ⋮', async ({ session }) => {

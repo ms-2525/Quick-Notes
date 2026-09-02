@@ -40,8 +40,8 @@ translate intent, never expect technical phrasing.
 | `dock-service.js` | Windows AppBar register/release; dock/undock window state (bounds, resizable, always-on-top, capture protection) |
 | `dock-layout.js` | Pure dock geometry: `clampDockWidth`, floating/docked bounds |
 | `window-bounds.js` | Pure initial/resize bounds math (position snapping, visibility checks) |
-| `peek-layout.js` | Pure peek collapsed/expanded bounds math (work-area clamped) |
-| `peek-service.js` | Peek state machine: collapse on blur, hover expand (never focuses), pin while focused; two pointer feeds (DOM hover IPC + OS-cursor polling) |
+| `peek-layout.js` | Pure peek collapsed/expanded bounds math (work-area clamped) + glide math (`easeOutCubic`, `interpolateBounds`) |
+| `peek-service.js` | Peek state machine: collapse on blur, hover expand (never focuses), pin while focused; two pointer feeds (DOM hover IPC + OS-cursor polling); cancellable window-bounds glide between collapsed/expanded shapes |
 | `always-on-top-service.js` | Pinned-window z-order: 'screen-saver' level + re-assert on blur/focus/restore so the taskbar cannot bury the pinned window |
 | `settings-store.js` | `settings.json` load/save |
 | `serial-queue.js` | Promise serialization helper |
@@ -58,6 +58,7 @@ translate intent, never expect technical phrasing.
 | `title-fit.js` | Overflow-only title fit: ellipsis in the Focus row, horizontal scroll in the strip; the title font is never overridden |
 | `titlebar-overflow.js` | Pure titlebar overflow decision (`computeTitlebarOverflow`): which right-most buttons collapse into the ⋮ menu for a given width; app.js measures and applies it with a natural-width cache so the decision is idempotent per width |
 | `popup-position.js` | Pure anchored-popup placement (`computeAnchoredPopupPosition`): clamp inside viewport, above the anchor, flip below when out of headroom — shared by the color palette (app.js) and tag selector (tags.js) |
+| `wheel-scroll.js` | Wheel → horizontal scroll for hidden-scrollbar strips (`scrollHorizontalOnWheel`); used by the status bar metadata row |
 | `save-controller.js` | Debounced, serialized save queue |
 | `notes-list.js` / `trash-list.js` | List DOM controllers + filter rules |
 | `tags.js` | Tag domain rules + UI controller |
@@ -107,17 +108,58 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
   class is keyed to the setting (never to `peek-collapsed`) — when both are
   set, `layout.css` hides every direct child of `#app` except the `#peek-icon`
   drag handle.
+- Peek glide (`TIMING.PEEK_ANIMATION_MS`, ticked by `peek-service.js`, math in
+  `peek-layout.js`): the tween is a visual layer — `collapsed` flips at the
+  decision and EVERY re-decision (focus, pointer, dock, style flip, disable)
+  cancels the in-flight tween; `collapseNow` returns early when already
+  collapsed; a blur mid-expand saves the expand TARGET (never mid-flight
+  bounds) as `savedSize`; the docked expand applies instantly (`instant`
+  flag — the AppBar owns geometry there), and a dock engage during ANY
+  in-flight glide (even a mid-expand, where `collapsed` is already false)
+  lands the full expanded shape instantly before the handover. The renderer
+  broadcast is timed per
+  style: icon = immediate (the fixed `--peek-icon-size` square holds still,
+  CSS pops it in over `--peek-icon-pop-ms` fed from `PEEK_ANIMATION_MS`, and
+  `.app` fades at `--transition-fast` so the fade lands with the glide),
+  strip = at the settle so content is clipped away by the shrinking window
+  (a mid-glide style flip flushes the pending broadcast). With the constant
+  absent the tween is a synchronous `setBounds` — unit tests and the docked
+  path depend on that. `#peek-icon`'s pixel size and pop duration come from
+  `PEEK_ICON_SIZE` / `PEEK_ANIMATION_MS` via the `--peek-icon-size` /
+  `--peek-icon-pop-ms` tokens set in app.js — never hardcode them in CSS —
+  and the `.app` surface fade must stay fast (`--transition-fast`): a slower
+  fade trails the finished glide and the whole gesture reads sluggish. Peek's
+  own bounds writes never pass Electron's `setBounds` animate flag — the
+  tween owns the motion and `instant` must mean instant on every platform.
 - Titlebar overflow: the collapse decision must stay idempotent — app.js
-  budgets every button at its natural (cached) width even while collapsed
-  (`titlebarNaturalWidths`) and re-derives the set from the FULL
-  `TITLEBAR_COLLAPSE_ORDER` on every measure (measuring the live collapsed DOM
-  would read 0 px and oscillate). The ⋮ button's visibility is owned solely by
+  re-probes every button's natural width on every measure (one batched
+  reveal → measure → restore turn; NO width cache — a cached width goes stale
+  across the ≤240px compact breakpoint and under-reserves the row on the way
+  back up) and re-derives the set from the FULL `TITLEBAR_COLLAPSE_ORDER`.
+  The hidden ⋮ is modeled out-of-flow (no phantom gap slots) and the
+  zero-width drag strip in-flow (its gap slots stay budgeted); `#titlebar-drag`
+  must keep zero horizontal padding — a zero-basis flex item never shrinks
+  below its own padding, so padding there would pin the strip and clip the
+  window controls. The ResizeObserver applies the decision synchronously (no
+  rAF hop — that painted one overflowed frame per resize step). The ⋮
+  button's visibility is owned solely by
   `collapsed.size > 0`; its popup close path stays popup-only (window blur
   closes the popup, never the button). `#reset-size-btn-titlebar`'s floating
   visibility rule in `layout.css` must NOT use `!important` — an
   ID-specificity `!important` beats `.titlebar-btn.is-collapsed`, the button
   could never actually hide, and the decision would permanently disagree with
   the rendered row (root cause of the measure-oscillation bug).
+- Quick-menu item availability: BOTH quick menus (Focus Mode ⋮ + titlebar ⋮)
+  forward item clicks to the real titlebar buttons, and `renderQuickMenuItems`
+  (app.js) is the single source of item visibility — an item shows only when
+  its action can still show something in the current mode (docked no-ops:
+  Resize Window / Pin on Top / Show All Notes; Focus-Mode-hidden panels:
+  Settings / Show All Notes) AND, for the ⋮ overflow, its button was actually
+  collapsed. Dividers hide when a neighboring item group went empty. Do not
+  add a mirrored item without deciding its availability: forwarding a click to
+  an action whose UI the current mode hides "works" invisibly (Settings in
+  Focus Mode opened nothing) or blanks the window (Show All Notes in Focus
+  Mode hid the editor along with the notes panel).
 - `BrowserWindow.setContentProtection(...)` stays best-effort docked protection.
 - Editor invariants: StarterKit `trailingNode.notAfter` must exclude
   `[bulletList, orderedList, taskList, heading, blockquote]` (a stray blank
