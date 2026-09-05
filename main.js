@@ -135,7 +135,7 @@ function syncPeekPointerPolling() {
         if (!peekPointerPollTimer) {
             peekPointerPollTimer = setInterval(
                 () => peekService.pollPointer(),
-                CONSTANTS.TIMING.PEEK_POINTER_POLL_MS || 120
+                CONSTANTS.TIMING.PEEK_POINTER_POLL_MS || 60
             );
         }
     } else {

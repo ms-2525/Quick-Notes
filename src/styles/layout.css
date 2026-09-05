@@ -268,9 +268,16 @@
 }
 
 /* Every direct child of the app hides — including Focus Mode's title row;
-   the icon style ignores it by design. Only #peek-icon remains. */
+   the icon style ignores it by design. Only #peek-icon remains.
+   display:none needs !important here: .status-bar (chrome.css) and the
+   dock-mode rules (responsive.css) armor the bar with display:flex
+   !important ("always visible in every layout mode"), and a plain
+   display:none loses that fight — the bar then stays rendered through the
+   whole collapse/glide and rides the bottom edge of the expanding window
+   instead of waiting for the reveal. Same convention as Focus Mode's own
+   hide above. */
 .app.peek-style-icon.peek-collapsed > :not(#peek-icon) {
-    display: none;
+    display: none !important;
 }
 
 .app.peek-style-icon.peek-collapsed #peek-icon {
@@ -288,14 +295,21 @@
     -webkit-app-region: drag;
     /* Pop in as the collapse begins: keyframes restart when the display
        none → flex flip happens, so the icon fades/scales in over the note
-       fading out (shell.css transitions the app background to transparent). */
-    animation: peek-icon-in var(--peek-icon-pop-ms, 160ms) ease-out;
+       fading out (shell.css transitions the app background to transparent).
+       Back-out curve: the scale overshoots its target slightly and settles —
+       a springy "pop" instead of a hard stop. */
+    animation: peek-icon-in var(--peek-icon-pop-ms, 220ms) cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 @keyframes peek-icon-in {
     from {
         opacity: 0;
-        transform: scale(0.85);
+        transform: scale(0.55);
+    }
+    /* Fully opaque early — the pop should read as motion, never as a flash
+       of a half-transparent icon. */
+    45% {
+        opacity: 1;
     }
     to {
         opacity: 1;
@@ -303,10 +317,35 @@
     }
 }
 
-.app.peek-style-icon.peek-collapsed #peek-icon svg {
+.app.peek-style-icon.peek-collapsed #peek-icon img {
+    display: block;
     width: 100%;
     height: 100%;
+    /* The image must never steal pointer input: the whole #peek-icon square
+       is the window drag region, and an <img> at its center would otherwise
+       swallow the drag. */
+    pointer-events: none;
+    -webkit-user-drag: none;
     filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+
+/* Expand reveal (icon style): the renderer holds the collapsed icon on
+   screen until the window glide settles (app.js defers the .peek-collapsed
+   removal by PEEK_ANIMATION_MS), then swaps the full UI back in. This fade
+   softens that swap. The marker class is added once at the first reveal and
+   left on #app on purpose: the animation only (re)plays when a child comes
+   back from display:none — i.e. exactly at each peek re-reveal. */
+.app.peek-style-icon.peek-reveal > :not(#peek-icon) {
+    animation: peek-content-in 140ms ease-out;
+}
+
+@keyframes peek-content-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
 }
 
 /* title-fit.js: when a title cannot shrink far enough outside the strip, the

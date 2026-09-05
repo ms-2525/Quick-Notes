@@ -151,15 +151,23 @@ def main() -> None:
     ASSETS.mkdir(parents=True, exist_ok=True)
 
     master.save(ASSETS / "app-icon.png", format="PNG", optimize=True)
-    master.resize((256, 256), Image.Resampling.LANCZOS).save(
-        ASSETS / "app-icon-256.png", format="PNG", optimize=True
-    )
+    icon_256 = master.resize((256, 256), Image.Resampling.LANCZOS)
+    icon_256.save(ASSETS / "app-icon-256.png", format="PNG", optimize=True)
+
+    # Renderer copy for the peek-mode collapsed "App icon" square: the
+    # packaged app only ships src/**/* (package.json build.files), so the
+    # image src/index.html loads must live under src/. Both copies come from
+    # this script — one source of truth, they cannot drift.
+    src_assets = ROOT / "src" / "assets"
+    src_assets.mkdir(parents=True, exist_ok=True)
+    icon_256.save(src_assets / "app-icon-256.png", format="PNG", optimize=True)
 
     save_ico(master, ASSETS / "sticky-notes.ico")
     save_ico(master, ASSETS / "icon.ico")
 
     print(f"Wrote full-bleed master {MASTER_SIZE}px + multi-size ICO")
     print(f"  {ASSETS / 'app-icon.png'}")
+    print(f"  {ASSETS / 'app-icon-256.png'} (+ renderer copy under src/assets/)")
     print(f"  {ASSETS / 'sticky-notes.ico'} sizes={ICO_SIZES}")
     print(f"  {ASSETS / 'icon.ico'}")
 

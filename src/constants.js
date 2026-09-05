@@ -22,11 +22,6 @@ const CONSTANTS = {
     PEEK_COLLAPSED_HEIGHT: 44,
     // Peek "App icon" collapsed style: the collapsed window is a small square
     PEEK_ICON_SIZE: 44,
-    // Peek collapse/expand glide: the window tweens between its expanded and
-    // collapsed shapes instead of snapping (peek-service.js drives the ticks;
-    // peek-layout.js owns the interpolation math).
-    PEEK_ANIMATION_MS: 160,
-    PEEK_ANIMATION_TICK_MS: 16,
 
     // Window pinning: the Windows topmost "level" used for always-on-top.
     // 'screen-saver' claims the strongest seat in Windows' top layer — above
@@ -60,9 +55,25 @@ const CONSTANTS = {
         FOCUS_MODE_TRANSITION_MS: 300,
         /** Delay before the editor receives focus after entering Focus Mode. */
         FOCUS_EDITOR_FOCUS_DELAY_MS: 100,
+        /**
+         * Peek collapse/expand glide (peek-service.js drives the ticks;
+         * peek-layout.js owns the interpolation math; app.js defers the
+         * icon-style reveal by the same value so both ends share one clock).
+         * 220ms with easeOutCubic both ways — long enough to read as a
+         * glide, short enough to stay snappy.
+         */
+        PEEK_ANIMATION_MS: 220,
+        PEEK_ANIMATION_TICK_MS: 16,
         PEEK_COLLAPSE_DELAY_MS: 200,
-        /** Main-process OS-cursor poll for peek hover (covers drag regions). */
-        PEEK_POINTER_POLL_MS: 120,
+        /**
+         * Main-process OS-cursor poll for peek hover (covers drag regions).
+         * This poll is the ONLY hover feed over the collapsed icon (drag
+         * regions never deliver DOM events), so its interval IS the hover
+         * latency: 120ms worst case read as "nothing happens" after the
+         * pointer lands on the icon. 60ms doubles the wakeups — a cursor
+         * point + bounds check per tick, negligible CPU.
+         */
+        PEEK_POINTER_POLL_MS: 60,
         /**
          * Delay after a pinned window loses focus before re-asserting the
          * topmost z-order (lets the shell finish raising the taskbar first).
@@ -77,6 +88,8 @@ const CONSTANTS = {
         RESET_SNAP_WINDOW_MS: 10000,
         /** If prepare-for-close never gets close-ready, force exit after this. */
         FORCE_CLOSE_MS: 8000,
+        /** Hover delay before a control's shared tooltip appears (ms). */
+        TOOLTIP_SHOW_DELAY_MS: 800,
     },
 
     // Dock split layout (renderer)

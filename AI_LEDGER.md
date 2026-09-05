@@ -76,8 +76,9 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
 - E2E: `tests/e2e/*.spec.js` — Playwright driving the real Electron app with an
   isolated per-test user-data folder (`tests/helpers/app-session.js` + `fixtures.js`).
 - Specs: `boot`, `editor`, `editor-elements`, `editor-lists`, `editor-divider`,
-  `close-integrity`, `notes`, `panels`, `trash`, `window-controls`,
-  `focus-mode`, `peek-mode`, `dock-resize`.
+  `editor-checkbox-scroll`, `editor-table`, `close-integrity`, `notes`,
+  `panels`, `trash`, `window-controls`, `focus-mode`, `peek-mode`,
+  `dock-resize`, `titlebar-overflow-clip`.
 
 ## Invariants (do not break)
 
@@ -107,9 +108,14 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
   window the moment the style flips, and the renderer's `.peek-style-icon`
   class is keyed to the setting (never to `peek-collapsed`) — when both are
   set, `layout.css` hides every direct child of `#app` except the `#peek-icon`
-  drag handle.
+  drag handle — which shows the REAL app icon image (`src/index.html` loads
+  `assets/app-icon-256.png`; the file lives at `src/assets/app-icon-256.png`,
+  emitted by `scripts/build-app-icon.py` next to the `assets/` copies, because
+  the packaged app ships only `src/**/*`).
 - Peek glide (`TIMING.PEEK_ANIMATION_MS`, ticked by `peek-service.js`, math in
-  `peek-layout.js`): the tween is a visual layer — `collapsed` flips at the
+  `peek-layout.js`; easeOutCubic both ways — an ease-in-out expand sat
+  near-still for its first ~80ms and read as lag at 220ms): the
+  tween is a visual layer — `collapsed` flips at the
   decision and EVERY re-decision (focus, pointer, dock, style flip, disable)
   cancels the in-flight tween; `collapseNow` returns early when already
   collapsed; a blur mid-expand saves the expand TARGET (never mid-flight
@@ -118,9 +124,14 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
   in-flight glide (even a mid-expand, where `collapsed` is already false)
   lands the full expanded shape instantly before the handover. The renderer
   broadcast is timed per
-  style: icon = immediate (the fixed `--peek-icon-size` square holds still,
-  CSS pops it in over `--peek-icon-pop-ms` fed from `PEEK_ANIMATION_MS`, and
-  `.app` fades at `--transition-fast` so the fade lands with the glide),
+  style: icon = immediate on collapse (the fixed `--peek-icon-size` square
+  holds still, CSS pops it in over `--peek-icon-pop-ms` fed from
+  `PEEK_ANIMATION_MS`, and `.app` fades at `--transition-fast` so the fade
+  lands with the glide); on EXPAND the renderer itself defers the reveal to
+  the settle (`handlePeekStateChange` in app.js holds `.peek-collapsed` for
+  one glide, then marks `#app` with the one-shot `peek-reveal` fade) so the
+  UI is never squeezed into the growing window and re-laid-out on every
+  growth frame,
   strip = at the settle so content is clipped away by the shrinking window
   (a mid-glide style flip flushes the pending broadcast). With the constant
   absent the tween is a synchronous `setBounds` — unit tests and the docked
@@ -131,6 +142,35 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
   fade trails the finished glide and the whole gesture reads sluggish. Peek's
   own bounds writes never pass Electron's `setBounds` animate flag — the
   tween owns the motion and `instant` must mean instant on every platform.
+  **Resolved regression (icon glide):** `PEEK_ANIMATION_MS` /
+  `PEEK_ANIMATION_TICK_MS` sat at the TOP LEVEL of `src/constants.js` instead
+  of under `TIMING` (pre-existing bug), so every `TIMING.*` reader silently
+  fell back — the service tween (`peekAnimationMs()` → 0 = synchronous snap),
+  the renderer's reveal defer (`NaN` → immediate mid-glide flip, no
+  `peek-reveal` marker) and the `--peek-icon-pop-ms` token feed. Unit tests
+  injected their own `TIMING.*` fixture and never saw it. Fixed by moving both
+  keys under `TIMING` (single source; all readers agree). E2E hardening that
+  exposed it: the `blurWindow` helper now sits ON-SCREEN (Win32 demotes an
+  off-screen foreground window, bouncing focus back to the note window and
+  firing peek's focus-regain expand mid-assertion), and the icon test drives
+  the OS-cursor poll by moving the WINDOW under the real cursor (drag regions
+  never deliver DOM events; the window move IS the user's hover gesture) while
+  sampling the smoothness contract per animation frame.
+  **Resolved regression (icon expand choreography):** the status bar is
+  armored `display:flex !important` (chrome.css + responsive.css, "always
+  visible in every layout mode"), so the icon-style hide rule
+  (`.peek-style-icon.peek-collapsed > :not(#peek-icon)`) silently lost — the
+  bar stayed rendered through the whole expand glide, riding the bottom edge
+  of the growing window ("status bar first, then the whole window"). Fixed
+  three ways: the hide rule is `display:none !important` (Focus Mode's own
+  convention); the armors dropped their `opacity:1 !important` line (an
+  !important declaration also defeats CSS animations, so the bar would have
+  popped instead of fading in with the reveal); the expand now uses
+  easeOutCubic (same curve as collapse — immediate response) and the
+  OS-cursor poll halved to 60ms (`PEEK_POINTER_POLL_MS` — over the icon drag
+  region the poll IS the hover feed, so its interval is the hover latency).
+  The icon e2e now asserts per frame: status bar hidden while collapsed,
+  visible at the settle.
 - Titlebar overflow: the collapse decision must stay idempotent — app.js
   re-probes every button's natural width on every measure (one batched
   reveal → measure → restore turn; NO width cache — a cached width goes stale
@@ -179,6 +219,14 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
   Backspace/Delete removal of an adjacent rule (ProseMirror's default
   Node-selects the atom first — a dead-key feel); clicked/arrow-selected
   rules must stay visibly highlighted (`hr.ProseMirror-selectednode`).
+- Keyboard guard: the document keydown handler skips keys another handler
+  already consumed (`event.defaultPrevented`) so Tiptap's Mod+B/I/U don't
+  double-toggle — but **Escape is exempt** from that guard. ProseMirror's
+  `captureKeyDown` preventDefaults Esc (and Enter) unconditionally without
+  consuming them semantically; honoring the flag for Escape makes the app's
+  escape priority chain unreachable while the editor is focused (the table
+  context menu could never be dismissed with Esc). Escape actions are
+  idempotent "close one layer" steps, so running the chain is always safe.
 - Typewriter invariants: the parked caret sits `TYPEWRITER_ANCHOR_ROW_OFFSET`
   caret-rows below the `TYPEWRITER_CARET_ANCHOR` line, and
   `typewriterTailPadding` must be given the caret height so the tail room

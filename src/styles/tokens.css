@@ -73,7 +73,7 @@
     --transition-normal: 0.2s ease;
     --transition-slow: 0.3s ease;
 
-    /* Peek Mode: the collapsed app-icon square pops in (fade + slight scale)
+    /* Peek Mode: the collapsed app-icon square pops in (fade + springy scale)
        as the window glides shut. The duration is fed at runtime from
        PEEK_ANIMATION_MS (constants.js) into this token by app.js, so the pop
        always lasts exactly as long as the window glide — one motion, never
@@ -81,5 +81,5 @@
        mirror of that constant. The icon's pixel size is fed the same way
        (--peek-icon-size from PEEK_ICON_SIZE), so CSS can never drift from
        the main-process window geometry. */
-    --peek-icon-pop-ms: 160ms;
+    --peek-icon-pop-ms: 220ms;
 }

@@ -113,13 +113,17 @@
 /* ========================================
    STATUS BAR
    ======================================== */
+/* display/visibility/position are armored !important so no layout mode can
+   hide or float the bar away (dock modes rely on this). opacity is
+   deliberately NOT armored: an !important declaration would also defeat the
+   peek-mode reveal fade (CSS animations lose to !important declarations),
+   making the bar pop in while the rest of the UI fades. */
 .status-bar {
     order: 10;
     min-height: 24px;
     height: auto;
     display: flex !important;
     visibility: visible !important;
-    opacity: 1 !important;
     align-items: center;
     justify-content: flex-end;
     padding: 4px 12px;
@@ -911,3 +915,66 @@
 .help-item span {
     color: var(--text-muted);
 }
+
+/* ========================================
+   HOVER TOOLTIPS
+   One shared tooltip (renderer/tooltip.js) for the titlebar buttons and the
+   ⋮ menus: appears after TOOLTIP_SHOW_DELAY_MS of hover or keyboard focus
+   and shows the action's name plus its shortcut as key chips.
+   pointer-events: none — the tooltip can never steal the click it describes.
+   ======================================== */
+.app-tooltip {
+    position: fixed;
+    z-index: 10002; /* above every popup, including the notification toasts */
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 280px;
+    padding: 5px 9px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-popup);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.3;
+    pointer-events: none;
+    animation: tooltip-in 120ms ease-out;
+}
+
+.app-tooltip[hidden] {
+    display: none;
+}
+
+.app-tooltip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Key chips mirror the Help panel's kbd style, so a shortcut reads the same
+   way everywhere in the app. */
+.app-tooltip-keys {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 3px;
+}
+
+.app-tooltip-keys kbd {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 1px 5px;
+    font-family: inherit;
+    font-size: 10.5px;
+    line-height: 1.4;
+    text-align: center;
+}
+
+@keyframes tooltip-in {
+    from {
+        opacity: 0;
+        transform: translateY(2px);
+    }
+}
+

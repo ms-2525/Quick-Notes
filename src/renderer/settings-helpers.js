@@ -179,9 +179,11 @@ function createSettingsController({
         const isFloatingOnTop = settings.floatingAlwaysOnTop !== false;
         d.floatingTopToggleBtn.classList.toggle('is-hidden', docked);
         d.floatingTopToggleBtn.classList.toggle('active', !docked && isFloatingOnTop);
-        d.floatingTopToggleBtn.title = isFloatingOnTop
-            ? 'Always on top: on (Ctrl+Shift+T)'
-            : 'Always on top: off (Ctrl+Shift+T)';
+        // Tooltip label carries the on/off state; the Ctrl+Shift+T chip comes
+        // from the button's static data-shortcut.
+        const floatingTopLabel = isFloatingOnTop ? 'Always on top: on' : 'Always on top: off';
+        d.floatingTopToggleBtn.dataset.tooltip = floatingTopLabel;
+        d.floatingTopToggleBtn.setAttribute('aria-label', `${floatingTopLabel} (Ctrl+Shift+T)`);
     }
 
     function applyToUi() {
@@ -254,7 +256,7 @@ function createSettingsController({
         }
         if (d.typewriterToggleBtn) {
             d.typewriterToggleBtn.classList.toggle('active', settings.typewriterMode === true);
-            d.typewriterToggleBtn.title = settings.typewriterMode
+            d.typewriterToggleBtn.dataset.tooltip = settings.typewriterMode
                 ? 'Typewriter Mode: On'
                 : 'Typewriter Mode: Off';
         }
@@ -265,7 +267,7 @@ function createSettingsController({
             d.peekToggleBtn.classList.toggle('is-hidden', Boolean(isDocked?.()));
             d.peekToggleBtn.classList.toggle('active', peekOn);
             d.peekToggleBtn.setAttribute('aria-pressed', peekOn ? 'true' : 'false');
-            d.peekToggleBtn.title = peekOn ? 'Peek Mode: On' : 'Peek Mode';
+            d.peekToggleBtn.dataset.tooltip = peekOn ? 'Peek Mode: On' : 'Peek Mode';
         }
         if (d.app) {
             d.app.classList.toggle('typewriter-mode', settings.typewriterMode === true);

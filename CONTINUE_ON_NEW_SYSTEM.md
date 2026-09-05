@@ -5,7 +5,7 @@ Use this guide when you have a **minimal source tree** (this repo after cleanup,
 **Does not include:** `node_modules`, `dist/`, generated `*.bundle.js`, or your notes data.  
 **Notes data** lives under Electron `userData` on each machine—copy that folder separately if you need existing notes.
 
-**Docs refreshed:** 2026-07-23 · **App version:** 3.0.0
+**Docs refreshed:** 2026-09-04 · **App version:** 4.0.0
 
 ---
 
@@ -48,7 +48,7 @@ npm start
 **Include**
 
 - Entry: `main.js`, `preload.js`
-- Source: `src/` (all modules, HTML, CSS, `appbar.ps1`) — **without** `*.bundle.js`
+- Source: `src/` (all modules, HTML, CSS, images (`src/assets/`), `appbar.ps1`) — **without** `*.bundle.js`
 - Tests: `test/`
 - Tooling: `package.json`, `package-lock.json`, `scripts/check-source.js`
 - Docs: `README.md`, `TECHNICAL_REFERENCE.md`, `AGENTS.md`, this file

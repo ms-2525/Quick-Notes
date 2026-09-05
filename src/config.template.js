@@ -11,7 +11,7 @@
 const APP_CONFIG = {
     app: {
         name: 'Quick Notes',
-        version: '3.0.0',
+        version: '4.0.0',
         appId: 'com.quicknotes.app',
     },
 
@@ -59,7 +59,7 @@ const APP_CONFIG = {
         focusEditorFocusDelayMs: 100,
         peekCollapseDelayMs: 200,
         // Peek collapse/expand window glide (peek-service.js tween)
-        peekAnimationMs: 160,
+        peekAnimationMs: 220,
         peekAnimationTickMs: 16,
         alwaysOnTopReassertDelayMs: 80,
         suppressContextMenuMs: 1000,

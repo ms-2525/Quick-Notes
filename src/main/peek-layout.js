@@ -12,8 +12,8 @@ function clampInRange(value, min, max) {
 
 /**
  * Ease-out cubic: fast start, gentle landing. Used as the progress curve for
- * the peek collapse/expand window glide so the shape change feels like it
- * "arrives" rather than stopping dead.
+ * the peek COLLAPSE glide — the response to a blur must feel immediate, and
+ * the shape should "arrive" rather than stopping dead.
  * @param {number} t - Linear progress in [0, 1]
  * @returns {number} Eased progress in [0, 1]
  */
@@ -22,6 +22,11 @@ function easeOutCubic(t) {
     const inverted = 1 - clamped;
     return 1 - inverted * inverted * inverted;
 }
+
+/**
+ * @param {number} t - Linear progress in [0, 1]
+ * @returns {number} Eased progress in [0, 1]
+ */
 
 /**
  * Per-field linear interpolation between two window bounds at progress `t`

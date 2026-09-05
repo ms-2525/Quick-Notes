@@ -23,47 +23,47 @@
              ================================ -->
         <div id="titlebar" class="titlebar">
             <!-- Left: Sidebar/Pin toggle button -->
-            <button id="sidebar-toggle-btn" class="titlebar-btn sidebar-btn" title="Pin to screen edge (Sidebar Mode) - Ctrl+D">
+            <button id="sidebar-toggle-btn" class="titlebar-btn sidebar-btn" aria-label="Pin to screen edge (Sidebar Mode) (Ctrl+D)" data-tooltip="Pin to screen edge (Sidebar Mode)" data-shortcut="Ctrl+D">
                 <!-- Sidebar Right icon -->
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM21 19h-5V5h5v14z"/>
                 </svg>
             </button>
-            <button id="notes-view-btn" class="titlebar-btn sidebar-btn" title="Show all notes (Ctrl+F)">
+            <button id="notes-view-btn" class="titlebar-btn sidebar-btn" aria-label="Show all notes (Ctrl+F)" data-tooltip="Show all notes" data-shortcut="Ctrl+F">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z" />
                 </svg>
             </button>
-            <button id="floating-top-toggle-btn" class="titlebar-btn sidebar-btn" title="Always on top (Ctrl+Shift+T)">
+            <button id="floating-top-toggle-btn" class="titlebar-btn sidebar-btn" aria-label="Always on top (Ctrl+Shift+T)" data-tooltip="Always on top" data-shortcut="Ctrl+Shift+T">
                 <!-- Push Pin icon (diagonal) -->
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                    <path d="M16 9V4l1 0c0.55 0 1-.45 1-1s-.45-1-1-1H7C6.45 2 6 2.45 6 3s.45 1 1 1l1 0v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/>
                 </svg>
             </button>
-            <button id="typewriter-toggle-btn" class="titlebar-btn sidebar-btn" title="Typewriter Mode">
+            <button id="typewriter-toggle-btn" class="titlebar-btn sidebar-btn" aria-label="Typewriter Mode" data-tooltip="Typewriter Mode">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 12H4V7h16v10zM6 10h2v2H6v-2zm0 4h2v2H6v-2zm4-4h2v2h-2v-2zm0 4h2v2h-2v-2zm4-4h2v2h-2v-2zm0 4h4v2h-4v-2zm2-4h2v2h-2v-2z"/>
                 </svg>
             </button>
-            <button id="focus-toggle-btn" class="titlebar-btn sidebar-btn" title="Focus Mode (F11)" aria-label="Focus Mode (F11)" aria-pressed="false">
+            <button id="focus-toggle-btn" class="titlebar-btn sidebar-btn" aria-label="Focus Mode (F11)" data-tooltip="Focus Mode" data-shortcut="F11" aria-pressed="false">
                 <!-- Center-focus icon -->
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M5 15H3v4c0 1.1.9 2 2 2h4v-2H5v-4zM5 5h4V3H5c-1.1 0-2 .9-2 2v4h2V5zm14-2h-4v2h4v4h2V5c0-1.1-.9-2-2-2zm0 16h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4zM12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/>
                 </svg>
             </button>
-            <button id="peek-toggle-btn" class="titlebar-btn sidebar-btn" title="Peek Mode" aria-label="Peek Mode: collapse to the title bar when the window loses focus" aria-pressed="false">
+            <button id="peek-toggle-btn" class="titlebar-btn sidebar-btn" aria-label="Peek Mode: collapse to the title bar when the window loses focus" data-tooltip="Peek Mode" aria-pressed="false">
                 <!-- Collapse chevrons icon -->
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M7.41 18.59 8.83 20 12 16.83 15.17 20l1.41-1.41L12 14l-4.59 4.59zm9.18-13.18L15.17 4 12 7.17 8.83 4 7.41 5.41 12 10l4.59-4.59z"/>
                 </svg>
             </button>
-            <button id="settings-btn" class="titlebar-btn sidebar-btn" title="Settings">
+            <button id="settings-btn" class="titlebar-btn sidebar-btn" aria-label="Settings" data-tooltip="Settings">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <path
                         d="M19.14 12.94a7.76 7.76 0 0 0 .05-.94 7.76 7.76 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.26 7.26 0 0 0-1.63-.94L14.4 2.8a.49.49 0 0 0-.49-.4h-3.82a.49.49 0 0 0-.49.4L9.23 5.32c-.58.22-1.12.53-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.69 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.76 7.76 0 0 0-.05.94 7.76 7.76 0 0 0 .05.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.41 1.05.73 1.63.94l.37 2.52a.49.49 0 0 0 .49.4h3.82a.49.49 0 0 0 .49-.4l.37-2.52c.58-.22 1.12-.53 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" />
                 </svg>
             </button>
-            <button id="reset-size-btn-titlebar" class="titlebar-btn sidebar-btn" title="Reset Window Size (Ctrl+Shift+R)">
+            <button id="reset-size-btn-titlebar" class="titlebar-btn sidebar-btn" aria-label="Reset Window Size (Ctrl+Shift+R)" data-tooltip="Reset Window Size" data-shortcut="Ctrl+Shift+R">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M20 3h-8c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 10h-8V5h8v8zm-4-6h-2v2h2V7z M4 21h10v-2H4V7H2v12c0 1.1.9 2 2 2z"/>
                 </svg>
@@ -83,7 +83,7 @@
                  titlebar is too narrow the right-most buttons collapse into
                  the popup at the bottom of this file instead of shrinking.
                  Window controls (minimize/maximize/close) always stay out. -->
-            <button id="titlebar-overflow-btn" class="titlebar-btn titlebar-overflow-btn" title="More controls" aria-label="More titlebar controls" aria-haspopup="menu" aria-expanded="false">
+            <button id="titlebar-overflow-btn" class="titlebar-btn titlebar-overflow-btn" aria-label="More titlebar controls" data-tooltip="More controls" aria-haspopup="menu" aria-expanded="false">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                     <circle cx="12" cy="5" r="1.8"/>
                     <circle cx="12" cy="12" r="1.8"/>
@@ -93,12 +93,12 @@
 
             <!-- Right: Window controls -->
             <div class="win-controls">
-                <button id="minimize-btn" class="titlebar-btn win-btn" title="Minimize">
+                <button id="minimize-btn" class="titlebar-btn win-btn" aria-label="Minimize" data-tooltip="Minimize">
                     <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
                         <rect x="0" y="4.5" width="10" height="1" />
                     </svg>
                 </button>
-                <button id="maximize-btn" class="titlebar-btn win-btn" title="Maximize/Restore">
+                <button id="maximize-btn" class="titlebar-btn win-btn" aria-label="Maximize/Restore" data-tooltip="Maximize/Restore">
                     <!-- Maximize icon: single square -->
                     <svg id="maximize-icon" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2">
                         <rect x="0.5" y="0.5" width="9" height="9" rx="0.5" />
@@ -109,7 +109,7 @@
                         <rect x="0.5" y="2.5" width="7" height="7" rx="0.5" />
                     </svg>
                 </button>
-                <button id="close-btn" class="titlebar-btn win-btn close-btn" title="Close">
+                <button id="close-btn" class="titlebar-btn win-btn close-btn" aria-label="Close" data-tooltip="Close">
                     <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
                         <line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1.2" />
                         <line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1.2" />
@@ -129,26 +129,12 @@
              still works because the main process polls the OS cursor (drag
              regions never deliver DOM events). -->
         <div id="peek-icon" class="peek-icon" aria-hidden="true">
-            <!-- Inline replica of the Quick Notes app icon
-                 (assets/sticky-notes.ico): blue note face, charcoal title
-                 band, pin, ink lines, folded corner. -->
-            <svg viewBox="0 0 64 64" width="100%" height="100%" focusable="false">
-                <defs>
-                    <linearGradient id="peek-icon-face" x1="0" y1="0" x2="1" y2="1">
-                        <stop offset="0" stop-color="#85b0db" />
-                        <stop offset="1" stop-color="#4a78a8" />
-                    </linearGradient>
-                </defs>
-                <rect width="64" height="64" rx="7" fill="url(#peek-icon-face)" />
-                <path d="M7 0h57v15H7a7 7 0 0 1-7-7V7a7 7 0 0 1 7-7z" fill="#262628" />
-                <circle cx="32" cy="7.5" r="3.4" fill="#ececec" />
-                <circle cx="32" cy="7.5" r="1.5" fill="#4a78a8" />
-                <rect x="8" y="23" width="48" height="5.6" rx="2.8" fill="#2d2d2f" />
-                <rect x="8" y="32.5" width="48" height="5.6" rx="2.8" fill="#2d2d2f" />
-                <rect x="8" y="42" width="48" height="5.6" rx="2.8" fill="#2d2d2f" />
-                <rect x="8" y="51.5" width="28" height="5.6" rx="2.8" fill="#2d2d2f" />
-                <path d="M64 46v11a7 7 0 0 1-7 7H46z" fill="#a9c8e6" />
-            </svg>
+            <!-- The REAL app icon (the same design the taskbar shows).
+                 src/assets/app-icon-256.png is a copy of assets/app-icon-256.png
+                 that lives under src/ because the packaged app only ships
+                 src/**/* (package.json build.files). It is generated — never
+                 hand-edit it: scripts/build-app-icon.py writes both copies. -->
+            <img src="assets/app-icon-256.png" alt="" draggable="false">
         </div>
 
         <!-- SETTINGS PANEL -->
@@ -416,14 +402,14 @@
                     <!-- Focus Mode title-row controls. The quick menu mirrors
                          every titlebar button (the real titlebar is hidden in
                          Focus Mode); both buttons only show in Focus Mode. -->
-                    <button id="focus-menu-btn" class="focus-menu-btn" title="Quick controls" aria-label="Quick controls" aria-haspopup="menu">
+                    <button id="focus-menu-btn" class="focus-menu-btn" aria-label="Quick controls" data-tooltip="Quick controls" aria-haspopup="menu">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                             <circle cx="12" cy="5" r="1.8"/>
                             <circle cx="12" cy="12" r="1.8"/>
                             <circle cx="12" cy="19" r="1.8"/>
                         </svg>
                     </button>
-                    <button id="focus-mode-exit-btn" class="focus-mode-exit-btn" title="Exit Focus Mode (F11 or ESC)" style="display: none;" aria-label="Exit Focus Mode">
+                    <button id="focus-mode-exit-btn" class="focus-mode-exit-btn" aria-label="Exit Focus Mode (F11)" data-tooltip="Exit Focus Mode" data-shortcut="F11" style="display: none;">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <line x1="18" y1="6" x2="6" y2="18"></line>
                             <line x1="6" y1="6" x2="18" y2="18"></line>

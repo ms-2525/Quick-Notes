@@ -2,7 +2,7 @@
 
 Quick Notes is a local Windows/Electron note-taking app. It runs as a transparent floating window, can dock to the left or right edge of the screen, and stores notes as individual HTML files on the computer.
 
-**Version:** 3.0.0  
+**Version:** 4.0.0  
 **Docs refreshed:** 2026-09-02 from the current source tree.
 
 If behavior and documentation ever conflict, treat **source code and tests** as the authority.
@@ -15,8 +15,9 @@ If behavior and documentation ever conflict, treat **source code and tests** as 
 - Lets the docked app reserve screen-edge space through the Windows AppBar API.
 - A pinned floating window stays above the taskbar and Start-menu pop-ups: if you click the taskbar while the note is pinned (including in peek mode), the note automatically re-claims its topmost seat instead of staying hidden behind the taskbar.
 - The status bar (character count, created/updated dates) scrolls sideways when it is wider than the window — no scrollbar is shown. Scroll with the mouse wheel, Shift+wheel, or a trackpad swipe.
+- Hovering any title-bar button, Focus Mode title-row button, or an item inside a ⋮ menu for about 0.8 seconds shows a tooltip with the action's name; when the action has a keyboard shortcut, the tooltip also shows it as key chips. ⋮ menu items show the same tooltip as the real button they trigger.
 - Supports pinned notes, note search, tag filtering (up to 3 tags per note), Trash, restore, permanent delete, automatic pruning of Trash files older than 35 days, and recovery of corrupted note files (Settings → Note recovery).
-- Supports focus mode, peek mode (the floating window collapses when it loses focus — to its title bar by default, or to a small app-icon square via Settings → Peek Mode → Collapsed Style; both collapse and expand animate with a short, smooth glide, and the app-icon style pops in with a small fade), typewriter scrolling, font size, font color, and window transparency settings.
+- Supports focus mode, peek mode (the floating window collapses when it loses focus — to its title bar by default, or to a small square showing the **real app icon** via Settings → Peek Mode → Collapsed Style; collapse and expand animate with a short, smooth glide — the icon pops in with a springy fade, and on expand the icon rides the glide while the note fades back in at the settle), typewriter scrolling, font size, font color, and window transparency settings.
 - Saves pasted images under the notes data folder and inserts `file://` image links.
 - Opens note links in the system browser after main-process URL validation (`http` / `https` only).
 - Opens stored note HTML files from the notes list.
@@ -148,6 +149,7 @@ The titlebar buttons never shrink or clip — they keep their size, and when the
 - Clicking the window pins it open (focused) until focus is lost once more.
 - The window never collapses while docked, maximized/minimized, or while the pointer is inside it.
 - With focus mode active, the collapsed strip shows the **note title** as its bar (same left-aligned font as normal mode; horizontally scrollable when very long). That title is a **drag handle** — grab the strip to move the window. While focus mode and peek are both on, the title cannot be renamed from the strip; rename in normal mode (leave focus mode with `F11`/`Esc` first).
+- With **Settings → Peek Mode → Collapsed Style → App icon**, the window collapses to a 44 px square showing the **real app icon** (the same image the taskbar uses). The icon is a drag handle — grab it to move the window — and hovering it expands the window; the note content fades back in once the expand glide settles.
 
 Peek is suspended while docked (the AppBar owns the window geometry there) and its toggle is hidden in the titlebar during docked mode.
 
@@ -182,7 +184,7 @@ npm run build:win         # Windows installer
 Installer output:
 
 ```text
-dist\Quick Notes Setup 3.0.0.exe
+dist\Quick Notes Setup 4.0.0.exe
 dist\win-unpacked\Quick Notes.exe
 ```
 

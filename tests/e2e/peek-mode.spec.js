@@ -51,6 +51,13 @@ async function dodgeOsCursor(session) {
  * focus, and fails loudly if the desktop refuses every attempt. The helper
  * must stay alive until the blur-driven assertions finish (destroying it
  * hands focus back), so call `disposeFocusHelper` when done with the state.
+ *
+ * The helper sits ON-SCREEN (top-left corner, tiny) instead of off-screen:
+ * Windows demotes an off-screen foreground window after a moment, which
+ * silently hands focus BACK to the note window — peek then fires its
+ * focus-regain expand and the collapse assertions race a bounce they cannot
+ * see (observed while debugging the peek suite). A shown on-screen helper
+ * holds the foreground stably for the life of the test.
  */
 async function blurWindow(session) {
     const isNoteFocused = () => session.electronApp.evaluate(
@@ -74,7 +81,7 @@ async function blurWindow(session) {
                 show: false,
                 skipTaskbar: true,
             });
-            helper.setPosition(-32000, -32000); // off-screen: no visual flash
+            helper.setPosition(0, 0); // on-screen: keeps the foreground stably (see above)
             helper.show(); // activating it blurs the note window
             globalThis.__peekFocusHelper = helper;
         });
@@ -506,11 +513,132 @@ test.describe('Peek mode', () => {
             )
             .toBe('drag');
 
-        // Hovering the icon expands the window again.
-        await page.hover('#peek-icon');
-        await expect.poll(async () => (await getWindowBounds(session)).height, {
-            message: 'hover on the icon expands',
-        }).toBeGreaterThanOrEqual(400);
+        // The helper must still hold OS focus here: a focus bounce would fire
+        // peek's focus-regain expand and race the hover being tested below.
+        expect(await isWindowFocused(session), 'helper keeps OS focus').toBe(false);
+
+        // Park the window far from the real cursor BEFORE unpinning the feed,
+        // so the poll cannot expand early (dodgeOsCursor's offsets exceed the
+        // window size, so the parked window cannot contain the cursor).
+        await dodgeOsCursor(session);
+        await unpinCursorFeed(session);
+
+        // Expand by hover. Drag regions never deliver DOM events, so the
+        // OS-cursor poll is the feed that sees the pointer over the icon —
+        // and a synthetic CDP cursor cannot be moved. Instead the WINDOW is
+        // moved under the real cursor: the icon square (the whole 44×44
+        // collapsed body) ends up containing the pointer, which is exactly
+        // the user's hover gesture.
+        await session.electronApp.evaluate(({ BrowserWindow, screen }, urlMarker) => {
+            const win = BrowserWindow.getAllWindows().find(
+                (w) => w.webContents && w.webContents.getURL().includes(urlMarker)
+            );
+            const cursor = screen.getCursorScreenPoint();
+            win.setPosition(cursor.x - 10, cursor.y - 10);
+        }, NOTE_WINDOW_URL_MARKER);
+
+        // Smoothness contract (icon style): the window glides back to full
+        // size while the renderer HOLDS the icon on screen — the note UI is
+        // never squeezed into the tiny growing window and re-laid-out on
+        // every frame (that squeeze was the jank this removes). At the
+        // settle the reveal swaps the UI in and marks #app with .peek-reveal.
+        //
+        // The renderer contract is sampled per animation frame inside the
+        // page (no CDP round trips — no frame can be missed); the window
+        // glide is sampled from the main process in parallel.
+        const [frameLog, boundsLog] = await Promise.all([
+            page.evaluate(
+                () =>
+                    new Promise((resolve) => {
+                        const app = document.querySelector('#app');
+                        const icon = document.querySelector('#peek-icon');
+                        const seen = [];
+                        const startedAt = performance.now();
+                        const tick = () => {
+                            seen.push({
+                                collapsed: app.classList.contains('peek-collapsed'),
+                                iconVisible: getComputedStyle(icon).display !== 'none',
+                                // Regression guard: the status bar is armored
+                                // display:flex !important elsewhere, so it is
+                                // the one child that can leak into the glide
+                                // and ride the growing window's bottom edge.
+                                statusBarVisible:
+                                    getComputedStyle(document.querySelector('#status-bar'))
+                                        .display !== 'none',
+                            });
+                            if (
+                                !app.classList.contains('peek-collapsed') ||
+                                performance.now() - startedAt > 5000
+                            ) {
+                                resolve(seen);
+                            } else {
+                                requestAnimationFrame(tick);
+                            }
+                        };
+                        requestAnimationFrame(tick);
+                    })
+            ),
+            (async () => {
+                const seen = [];
+                const startedAt = Date.now();
+                for (;;) {
+                    seen.push((await getWindowBounds(session)).height);
+                    if (seen[seen.length - 1] >= 400 || Date.now() - startedAt > 5000) {
+                        return seen;
+                    }
+                    // 15ms: the expand front-loads its motion (easeOutCubic
+                    // covers the 60..400px span in ~85ms), so the sampler
+                    // must wake faster than the old 25ms to keep catching
+                    // mid-glide heights.
+                    await sleep(15);
+                }
+            })(),
+        ]);
+
+        // The icon held through the entire collapsed phase: every frame while
+        // #app still carried .peek-collapsed showed the icon, so no note UI
+        // leaked into the glide.
+        expect(frameLog.length, 'frame log captured').toBeGreaterThan(0);
+        for (const frame of frameLog) {
+            if (frame.collapsed) {
+                expect(frame.iconVisible, 'icon visible while collapsed').toBe(true);
+                expect(
+                    frame.statusBarVisible,
+                    'status bar hidden while collapsed (it must not ride the glide)'
+                ).toBe(false);
+            }
+        }
+        expect(frameLog[frameLog.length - 1].collapsed, 'reveal happened').toBe(false);
+
+        // The window really glided rather than snapping: at least two
+        // intermediate heights between the icon square and the full window.
+        const midGlideHeights = boundsLog.filter((h) => h > 60 && h < 400);
+        expect(
+            midGlideHeights.length,
+            `window glides (bounds: ${JSON.stringify(boundsLog)})`
+        ).toBeGreaterThanOrEqual(2);
+
+        // At the settle the icon hands over to the real UI, and the deferred
+        // reveal path has marked #app with the reveal class.
+        await expect
+            .poll(
+                () =>
+                    page.evaluate(() => ({
+                        iconHidden:
+                            !document.querySelector('#peek-icon') ||
+                            getComputedStyle(document.querySelector('#peek-icon')).display === 'none',
+                        titlebarShown:
+                            !!document.querySelector('#titlebar') &&
+                            getComputedStyle(document.querySelector('#titlebar')).display !== 'none',
+                        statusBarShown:
+                            !!document.querySelector('#status-bar') &&
+                            getComputedStyle(document.querySelector('#status-bar')).display !==
+                                'none',
+                    })),
+                { message: 'the icon reveal lands after the glide settles' }
+            )
+            .toEqual({ iconHidden: true, titlebarShown: true, statusBarShown: true });
+        await expect(page.locator('#app')).toHaveClass(/peek-reveal/);
 
         await disposeFocusHelper(session);
     });

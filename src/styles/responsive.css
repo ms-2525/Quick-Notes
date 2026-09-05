@@ -246,14 +246,15 @@
    DOCKED MODE DETAILS
    ======================================== */
 
-/* Ensure status bar is ALWAYS visible in ALL modes */
+/* Ensure status bar is ALWAYS visible in ALL modes. Display/visibility/
+   position only — opacity must stay armable by animations, or the peek-mode
+   reveal fade cannot reach the bar (animations lose to !important rules). */
 .app .status-bar,
 .app.docked-mode .status-bar,
 .app.show-notes-only .status-bar,
 .app.show-notes-only:not(.docked-mode) .status-bar {
     display: flex !important;
     visibility: visible !important;
-    opacity: 1 !important;
     position: relative !important;
     bottom: auto !important;
     top: auto !important;

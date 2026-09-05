@@ -29,6 +29,7 @@ const { createSettingsController } = require('./renderer/settings-helpers.js');
 const { createTagsController } = require('./renderer/tags.js');
 const { resolveResetSizePress } = require('./renderer/reset-size.js');
 const { scrollHorizontalOnWheel } = require('./renderer/wheel-scroll.js');
+const { createTooltipController } = require('./renderer/tooltip.js');
 
 const DEFAULT_SETTINGS = { ...CONSTANTS.DEFAULT_SETTINGS };
 
@@ -219,6 +220,19 @@ function on(element, eventName, handler, options) {
     if (!element) return;
     element.addEventListener(eventName, handler, options);
 }
+
+// ========================================
+// HOVER TOOLTIPS
+// One shared tooltip for the titlebar buttons and the ⋮ menus: after ~0.8s
+// of hover (or keyboard focus) it shows the control's name and — when the
+// action has one — its keyboard shortcut as key chips. Controls opt in via
+// data-tooltip / data-shortcut in index.html; ⋮ menu items inherit the
+// label and shortcut of the real button they forward to (see
+// renderer/tooltip.js).
+// ========================================
+const tooltipController = createTooltipController({
+    delayMs: CONSTANTS.TIMING.TOOLTIP_SHOW_DELAY_MS,
+});
 
 // ========================================
 // APP STATE
@@ -438,6 +452,8 @@ function setFocusMenuVisible(visible) {
     // dock/focus change since the last open can never leave stale entries.
     if (visible) renderQuickMenuItems(dom.focusMenuPopup);
     dom.focusMenuPopup.hidden = !visible;
+    // A tooltip parked on a now-hidden item must never outlive its menu.
+    if (!visible) tooltipController.hide();
     if (visible) syncFocusMenuState();
 }
 
@@ -756,6 +772,9 @@ function setTitlebarOverflowMenuVisible(visible) {
         dom.titlebarOverflowPopup.hidden = !visible;
         if (visible) {
             syncFocusMenuState(dom.titlebarOverflowPopup);
+        } else {
+            // A tooltip parked on a now-hidden item must never outlive its menu.
+            tooltipController.hide();
         }
     }
 }
@@ -1060,9 +1079,11 @@ function bindShellEvents() {
     });
 
     // Peek: main reports collapsed/expanded; drive the collapsed strip CSS.
+    // handlePeekStateChange (bottom of the PEEK MODE section) adds the
+    // icon-style deferred reveal on top of the plain class flip.
     if (window.electronAPI?.onPeekStateChanged) {
         window.electronAPI.onPeekStateChanged((payload) => {
-            setPeekCollapsed(payload?.collapsed === true);
+            handlePeekStateChange(payload?.collapsed === true);
         });
     }
 
@@ -1676,7 +1697,15 @@ function handleKeyboardShortcuts(event) {
     // same Ctrl+B keypress toggled bold twice (editor first, then this
     // handler) — net zero — so the shortcut appeared to do nothing while
     // typing in the editor. Skip anything another handler already consumed.
-    if (event.defaultPrevented) {
+    //
+    // Escape is exempt: ProseMirror's key capture preventDefaults Esc (and
+    // Enter) unconditionally (captureKeyDown returns true for keyCode 27 just
+    // to block native behaviour) without consuming it semantically. Honoring
+    // that flag here would make the app's escape priority chain unreachable
+    // whenever the editor is focused — the table context menu could never be
+    // closed with Escape. Escape actions are idempotent "close one layer"
+    // steps, so running the chain is always safe.
+    if (event.defaultPrevented && event.key !== 'Escape') {
         return;
     }
     const intent = resolveKeyboardIntent(event, buildKeyboardUiState());
@@ -1960,12 +1989,60 @@ function setPeekCollapsed(collapsed) {
     state.isPeekCollapsed = collapsed;
     if (dom.app) {
         dom.app.classList.toggle('peek-collapsed', collapsed);
+        // The reveal marker is a one-shot for the icon-style expand settle
+        // (see handlePeekStateChange); dropping it on collapse keeps #app
+        // tidy and makes the next reveal re-apply it fresh.
+        if (collapsed) {
+            dom.app.classList.remove('peek-reveal');
+        }
     }
     // Quick menus would be clipped by the collapsed strip — close them.
     setFocusMenuVisible(false);
     setTitlebarOverflowMenuVisible(false);
     scheduleTitleFit();
     scheduleTitlebarOverflowUpdate();
+}
+
+// --- Icon-style expand reveal ------------------------------------------------
+// Expanding from the "App icon" square: the main process glides the window
+// back to full size (PEEK_ANIMATION_MS). Restoring the note UI the moment the
+// broadcast arrives would squeeze the whole app into the tiny window and
+// re-layout it on EVERY frame of the growth (titlebar overflow re-measures,
+// title re-fit, editor reflow) — the jank that made peek feel anything but
+// smooth. So the renderer holds the collapsed icon for exactly one glide (the
+// same constant the main tween runs on — one shared clock, they cannot drift)
+// and swaps the UI in at the settle, where layout.css fades it in via
+// .peek-reveal. Collapse keeps the immediate flip: the icon pops in at once
+// while the window glides onto it. Docked expands are excluded — the dock
+// hands the geometry over instantly, so there is no glide to wait for.
+let peekRevealTimer = 0;
+
+function handlePeekStateChange(collapsed) {
+    if (peekRevealTimer) {
+        clearTimeout(peekRevealTimer);
+        peekRevealTimer = 0;
+    }
+    const glideMs = Number(CONSTANTS.TIMING.PEEK_ANIMATION_MS);
+    const shouldDeferReveal =
+        !collapsed &&
+        state.isPeekCollapsed &&
+        state.settings.peekStyle === 'icon' &&
+        !state.isDocked &&
+        Number.isFinite(glideMs) &&
+        glideMs > 0;
+
+    if (shouldDeferReveal) {
+        peekRevealTimer = setTimeout(() => {
+            peekRevealTimer = 0;
+            // Left on #app afterwards on purpose: the reveal fade only
+            // (re)plays when a child comes back from display:none, i.e.
+            // exactly at each peek re-reveal (layout.css).
+            dom.app?.classList.add('peek-reveal');
+            setPeekCollapsed(false);
+        }, glideMs);
+        return;
+    }
+    setPeekCollapsed(collapsed);
 }
 
 // --- Peek strip title: a drag handle, not an editor ---
@@ -2058,9 +2135,11 @@ function toggleFocusMode() {
     if (dom.focusToggleBtn) {
         dom.focusToggleBtn.classList.toggle('active', state.isFocusMode);
         dom.focusToggleBtn.setAttribute('aria-pressed', state.isFocusMode ? 'true' : 'false');
-        dom.focusToggleBtn.title = state.isFocusMode
-            ? 'Focus Mode: On (F11)'
-            : 'Focus Mode (F11)';
+        // Tooltip label carries the on/off state; the F11 chip comes from the
+        // button's static data-shortcut.
+        dom.focusToggleBtn.dataset.tooltip = state.isFocusMode
+            ? 'Focus Mode: On'
+            : 'Focus Mode';
     }
     
     // Focus on editor when entering focus mode
@@ -2147,10 +2226,14 @@ function applyDockLayout() {
     dom.app.classList.toggle('show-notes-only', !state.isDocked && state.showNotesOnlyMode);
 
     if (dom.notesViewBtn) {
-        dom.notesViewBtn.classList.toggle('active', !state.isDocked && state.showNotesOnlyMode);
-        dom.notesViewBtn.title = (!state.isDocked && state.showNotesOnlyMode)
+        const showingNotesOnly = !state.isDocked && state.showNotesOnlyMode;
+        dom.notesViewBtn.classList.toggle('active', showingNotesOnly);
+        // The tooltip label mirrors the action; the Ctrl+F chip comes from the
+        // button's static data-shortcut.
+        dom.notesViewBtn.dataset.tooltip = showingNotesOnly ? 'Back to editor' : 'Show all notes';
+        dom.notesViewBtn.setAttribute('aria-label', showingNotesOnly
             ? 'Back to editor'
-            : 'Show all notes (Ctrl+F)';
+            : 'Show all notes (Ctrl+F)');
     }
 
     if (dom.sidebarToggleBtn) {

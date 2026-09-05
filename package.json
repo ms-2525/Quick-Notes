@@ -1,6 +1,6 @@
 {
     "name": "quick-notes-app",
-    "version": "3.0.0",
+    "version": "4.0.0",
     "description": "A floating transparent note-taking app with OneNote-style sidebar - Now with HTML file storage",
     "main": "main.js",
     "scripts": {

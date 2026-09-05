@@ -16,7 +16,9 @@
  *
  * Collapse and expand are animated: the window tweens between its expanded
  * and collapsed shapes over TIMING.PEEK_ANIMATION_MS (peek-layout.js owns the
- * pure interpolation math). The tween is a visual layer on top of the state
+ * pure interpolation math) — easeOutCubic both ways (instant reaction, gentle
+ * landing; an ease-in-out expand read as lag at this duration). The tween is
+ * a visual layer on top of the state
  * machine — `collapsed` flips the moment a decision is made, and any new
  * decision (focus returns, pointer re-enters, dock engages, style flip)
  * cancels the in-flight tween and re-targets the window. With the timing
@@ -28,7 +30,12 @@
  *
  * The renderer broadcast (peek-state-changed) is timed per style:
  *  - `icon`: broadcast immediately — the icon is a fixed-size square, so it
- *    holds still while the window glides onto it (CSS pops it in).
+ *    holds still while the window glides onto it (CSS pops it in). On EXPAND
+ *    the broadcast is also immediate, but the renderer holds the collapsed
+ *    presentation for one glide (the same PEEK_ANIMATION_MS) and reveals the
+ *    UI at the settle: restoring the whole app at the start of the growth
+ *    would squeeze it into the tiny window and re-layout it on every frame
+ *    (app.js handlePeekStateChange).
  *  - `strip`: broadcast when the glide settles — the full UI stays visible
  *    and is clipped away by the shrinking window, so the class flip (which
  *    hides the editor) lands on an already-invisible change.
@@ -147,7 +154,13 @@ function createPeekService({
                 return;
             }
             const progress = Math.min(1, (Date.now() - startedAt) / durationMs);
-            win.setBounds(interpolateBounds(from, to, easeOutCubic(progress)));
+            // Both directions use easeOutCubic: fast start, gentle landing.
+            // The expand used to ease in-out ("soft lift-off"), but at 220ms
+            // a curve that starts near zero motion reads as LAG — the window
+            // sat almost still for its first ~80ms before rushing. The hover
+            // open must answer as immediately as the blur collapse does.
+            const eased = easeOutCubic(progress);
+            win.setBounds(interpolateBounds(from, to, eased));
             if (progress >= 1) {
                 cancelAnimation();
                 win.setBounds(to);
