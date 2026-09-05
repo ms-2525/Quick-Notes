@@ -3,7 +3,7 @@
 Quick Notes is a local Windows/Electron note-taking app. It runs as a transparent floating window, can dock to the left or right edge of the screen, and stores notes as individual HTML files on the computer.
 
 **Version:** 4.0.0  
-**Docs refreshed:** 2026-09-02 from the current source tree.
+**Docs refreshed:** 2026-09-05 from the current source tree.
 
 If behavior and documentation ever conflict, treat **source code and tests** as the authority.
 
@@ -13,6 +13,7 @@ If behavior and documentation ever conflict, treat **source code and tests** as 
 - Stores each active note as a standalone `.html` file.
 - Provides a floating window and a docked sidebar mode.
 - Lets the docked app reserve screen-edge space through the Windows AppBar API.
+- If the monitor the floating window was on is disconnected, Quick Notes moves itself back on screen (position only — your chosen window size is never changed).
 - A pinned floating window stays above the taskbar and Start-menu pop-ups: if you click the taskbar while the note is pinned (including in peek mode), the note automatically re-claims its topmost seat instead of staying hidden behind the taskbar.
 - The status bar (character count, created/updated dates) scrolls sideways when it is wider than the window — no scrollbar is shown. Scroll with the mouse wheel, Shift+wheel, or a trackpad swipe.
 - Hovering any title-bar button, Focus Mode title-row button, or an item inside a ⋮ menu for about 0.8 seconds shows a tooltip with the action's name; when the action has a keyboard shortcut, the tooltip also shows it as key chips. ⋮ menu items show the same tooltip as the real button they trigger.

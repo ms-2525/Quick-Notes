@@ -4,6 +4,7 @@ const {
     computeResizeBounds,
     isWindowVisibleOnDisplays,
     resolveInitialWindowBounds,
+    resolveStrandedWindowBounds,
 } = require('../src/main/window-bounds.js');
 
 const constants = {
@@ -92,5 +93,75 @@ test('computeResizeBounds keeps current position inside the work area', () => {
             constants,
         }),
         { x: 1120, y: 380, width: 800, height: 700 }
+    );
+});
+
+test('resolveStrandedWindowBounds returns null when the window is visible on a display', () => {
+    assert.equal(
+        resolveStrandedWindowBounds(
+            { x: 100, y: 100, width: 360, height: 500 },
+            displays,
+            primaryWorkArea
+        ),
+        null
+    );
+});
+
+test('resolveStrandedWindowBounds returns null for partially visible windows', () => {
+    // The right edge hangs 20px off-screen — inside the 30px margin.
+    assert.equal(
+        resolveStrandedWindowBounds(
+            { x: 1580, y: 100, width: 360, height: 500 },
+            displays,
+            primaryWorkArea
+        ),
+        null
+    );
+});
+
+test('resolveStrandedWindowBounds pulls a stranded window back, preserving its size', () => {
+    assert.deepEqual(
+        resolveStrandedWindowBounds(
+            { x: 2400, y: 100, width: 360, height: 500 },
+            displays,
+            primaryWorkArea
+        ),
+        { x: 1560, y: 100, width: 360, height: 500 }
+    );
+});
+
+test('resolveStrandedWindowBounds clamps an oversized window to the work-area origin', () => {
+    // The window is larger than the work area: the corner is pinned to the
+    // origin and the size is never changed.
+    assert.deepEqual(
+        resolveStrandedWindowBounds(
+            { x: 2200, y: -1500, width: 2400, height: 1600 },
+            displays,
+            primaryWorkArea
+        ),
+        { x: 0, y: 0, width: 2400, height: 1600 }
+    );
+});
+
+test('resolveStrandedWindowBounds honors a work area that does not start at 0,0', () => {
+    const offsetWorkArea = { x: 100, y: 50, width: 1000, height: 700 };
+    assert.deepEqual(
+        resolveStrandedWindowBounds(
+            { x: -2000, y: 200, width: 360, height: 500 },
+            [{ workArea: offsetWorkArea }],
+            offsetWorkArea
+        ),
+        { x: 100, y: 200, width: 360, height: 500 }
+    );
+});
+
+test('resolveStrandedWindowBounds returns null without a fallback work area', () => {
+    assert.equal(
+        resolveStrandedWindowBounds(
+            { x: 2400, y: 100, width: 360, height: 500 },
+            displays,
+            null
+        ),
+        null
     );
 });

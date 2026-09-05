@@ -48,6 +48,13 @@ const CONSTANTS = {
         SEARCH_DEBOUNCE_MS: 150,
         WINDOW_POSITION_SAVE_MS: 500,
         DISPLAY_METRICS_DEBOUNCE_MS: 150,
+        /**
+         * Grace period after a display is removed before rescuing a floating
+         * window stranded off-screen (main.js display-removed handler). Gives
+         * Windows time to finish its own relocation first — if it moved the
+         * window back on screen, the rescue is a no-op.
+         */
+        DISPLAY_REMOVED_RECOVERY_DELAY_MS: 250,
         RELATIVE_TIME_REFRESH_MS: 10000,
         NOTIFICATION_LIFETIME_MS: 5000,
         NOTIFICATION_FADE_MS: 300,

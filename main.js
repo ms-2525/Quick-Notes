@@ -13,7 +13,8 @@ const { createSerialQueue } = require('./src/main/serial-queue.js');
 const { registerIpcHandlers } = require('./src/main/register-ipc.js');
 const {
     computeResizeBounds,
-    resolveInitialWindowBounds
+    resolveInitialWindowBounds,
+    resolveStrandedWindowBounds
 } = require('./src/main/window-bounds.js');
 const { isAllowedExternalUrl } = require('./src/main/url-policy.js');
 const { isAllowedAppNavigation } = require('./src/main/navigation-policy.js');
@@ -37,6 +38,7 @@ const rename = promisify(fs.rename);
 // ========================================
 let mainWindow = null;
 let displayMetricsTimer = null;
+let displayRemovedTimer = null;
 /** When set, the next webContents context-menu is skipped (custom renderer menu owns it). */
 let suppressNativeContextMenuUntil = 0;
 
@@ -319,6 +321,61 @@ if (!gotTheLock) {
                     console.error('Display-change AppBar reposition failed:', error);
                 });
             }, CONSTANTS.TIMING.DISPLAY_METRICS_DEBOUNCE_MS);
+        });
+
+        // Floating windows: when a monitor is disconnected, Windows normally
+        // moves the window onto a remaining display itself. If that does not
+        // happen, the frameless window would sit stranded off-screen until
+        // relaunch (startup re-centers, but that cannot help mid-session).
+        // Give floating mode the same live safety net docked mode already
+        // has: pull a stranded window back onto the nearest remaining
+        // display — position only, the size is never touched (the OS's
+        // per-DPI rescale and the user's chosen size are respected). Docked
+        // geometry stays owned by the AppBar reposition path above.
+        screen.on('display-removed', () => {
+            if (!mainWindow || dockState.isDocked) return;
+            if (displayRemovedTimer) clearTimeout(displayRemovedTimer);
+            displayRemovedTimer = setTimeout(() => {
+                displayRemovedTimer = null;
+                if (!mainWindow || mainWindow.isDestroyed() || dockState.isDocked) return;
+                // Maximized/minimized windows belong to the OS during display
+                // changes; Windows relocates those itself.
+                if (mainWindow.isMinimized() || mainWindow.isMaximized()) return;
+
+                const bounds = mainWindow.getBounds();
+                // Land on the display nearest the window's old position (the
+                // laptop screen when an external monitor is disconnected);
+                // fall back to the primary display if the point cannot be
+                // resolved.
+                let fallbackWorkArea = null;
+                try {
+                    fallbackWorkArea = screen.getDisplayNearestPoint({
+                        x: bounds.x,
+                        y: bounds.y
+                    })?.workArea || null;
+                } catch {
+                    fallbackWorkArea = null;
+                }
+                if (!fallbackWorkArea) {
+                    fallbackWorkArea = screen.getPrimaryDisplay()?.workArea || null;
+                }
+
+                const rescued = resolveStrandedWindowBounds(
+                    bounds,
+                    screen.getAllDisplays(),
+                    fallbackWorkArea,
+                    CONSTANTS.WINDOW_VISIBILITY_MARGIN
+                );
+                if (rescued) {
+                    console.warn(
+                        '[window] Display removed: relocating stranded floating window',
+                        bounds,
+                        '->',
+                        rescued
+                    );
+                    mainWindow.setBounds(rescued);
+                }
+            }, CONSTANTS.TIMING.DISPLAY_REMOVED_RECOVERY_DELAY_MS);
         });
 
         app.on('activate', () => {

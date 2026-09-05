@@ -80,7 +80,7 @@ Services under `src/main/`:
 | `settings-store.js` | settings.json load/save (temp + rename) |
 | `dock-service.js` | AppBar dock/undock/reposition/unregister |
 | `dock-layout.js` | Pure dock/floating geometry |
-| `window-bounds.js` | Floating placement and resize bounds |
+| `window-bounds.js` | Floating placement and resize bounds; stranded-window rescue bounds after a display is removed |
 | `peek-layout.js` | Pure peek geometry: collapsed/expanded bounds clamped to the work area; glide math (`easeOutCubic`, `interpolateBounds`) |
 | `peek-service.js` | Peek state machine: collapse on blur (200 ms grace), hover expand without focus, pin while focused; cancellable window-bounds glide between the shapes |
 | `always-on-top-service.js` | Window pin state: applies `ALWAYS_ON_TOP_LEVEL` ('screen-saver' — above the taskbar), re-asserts on blur/focus/restore; no-ops while docked/minimized/unpinned |
@@ -219,7 +219,8 @@ Other important constants:
 - `MAX_IMAGE_BYTES`: 10 MB  
 - `TRASH_RETENTION_DAYS`: 35  
 - `BACKUP_RETENTION_DAYS`: 10  
-- `SAVE_DEBOUNCE_MS`: 1500  
+- `SAVE_DEBOUNCE_MS`: 1500
+- `DISPLAY_REMOVED_RECOVERY_DELAY_MS`: 250 (grace after `display-removed` before relocating a floating window stranded off-screen; a no-op when Windows already moved it back) 
 
 - `PEEK_COLLAPSED_HEIGHT`: 44 (height of the collapsed title-bar strip)
 - `PEEK_COLLAPSE_DELAY_MS`: 200 (grace period between blur and collapse)
@@ -430,6 +431,8 @@ Dock path: `toggleSidebarMode` → clamp width → `appbar.ps1` register → par
 Undock: force unregister → clear dock/capture → restore floating bounds, min size, always-on-top, resizable.
 
 Display metrics: suppress AppBar-caused work-area noise briefly; real changes → `repositionDockedAppBar` with `setpos` (no second register).
+
+Floating display removal: `display-removed` → after `DISPLAY_REMOVED_RECOVERY_DELAY_MS`, if the floating window is not visible on any remaining display (`resolveStrandedWindowBounds` in `window-bounds.js`), it is relocated **position-only** onto the nearest remaining display's work area (size never changed; skipped while docked, minimized, or maximized). Windows normally relocates windows itself; this is the mid-session safety net when it does not — the same guard `resolveInitialWindowBounds` applies at startup.
 
 The AppBar registration and the docked `setBounds` settle asynchronously on Windows: a bounds read immediately after the toggle can still observe the pre-dock size. Tests must poll until the docked geometry settles (see `tests/e2e/dock-resize.spec.js` helpers).
 

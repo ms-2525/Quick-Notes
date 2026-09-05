@@ -109,8 +109,48 @@ function computeResizeBounds({
     };
 }
 
+/**
+ * Bounds for rescuing a floating window left stranded by a removed display.
+ *
+ * When the monitor a window was on is disconnected, Windows normally moves
+ * the window onto a remaining display itself. If that does not happen, the
+ * frameless window would sit unreachable off-screen until relaunch. This
+ * helper mirrors the startup guard in resolveInitialWindowBounds(): when the
+ * window is not visible on ANY remaining display, return position-only bounds
+ * pulling its top-left corner back into `fallbackWorkArea`. The size is
+ * always preserved — the size belongs to the user (and to the OS's per-DPI
+ * rescale), never to this rescue. Returns null when no rescue is needed.
+ */
+function resolveStrandedWindowBounds(bounds, displays, fallbackWorkArea, margin = 30) {
+    if (!bounds || !fallbackWorkArea) return null;
+    if (isWindowVisibleOnDisplays(bounds, displays, margin)) return null;
+
+    const width = Math.round(bounds.width);
+    const height = Math.round(bounds.height);
+
+    // Keep the corner roughly where it was, clamped into the fallback work
+    // area. Math.max(..., 0) pins the corner to the work-area origin when the
+    // window is larger than the work area (the size is never changed here).
+    const offsetX = Math.max(
+        0,
+        Math.min(bounds.x - fallbackWorkArea.x, fallbackWorkArea.width - width)
+    );
+    const offsetY = Math.max(
+        0,
+        Math.min(bounds.y - fallbackWorkArea.y, fallbackWorkArea.height - height)
+    );
+
+    return {
+        x: Math.round(fallbackWorkArea.x + offsetX),
+        y: Math.round(fallbackWorkArea.y + offsetY),
+        width,
+        height,
+    };
+}
+
 module.exports = {
     computeResizeBounds,
     isWindowVisibleOnDisplays,
     resolveInitialWindowBounds,
+    resolveStrandedWindowBounds,
 };
