@@ -152,7 +152,7 @@
                 </span>
                 <!-- Keyboard shortcuts moved here from the titlebar: they are
                      reference material, so they live inside Settings. -->
-                <button id="help-btn" class="settings-help-btn" title="Keyboard Shortcuts" aria-label="Keyboard Shortcuts">
+                <button id="help-btn" class="settings-help-btn" data-tooltip="Keyboard Shortcuts" aria-label="Keyboard Shortcuts">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/>
                     </svg>
@@ -357,7 +357,7 @@
                     <span>My Notes (<span id="notes-count">0</span>)</span>
                     <div class="notes-header-actions">
                         <div class="tag-filter-container">
-                            <button id="tag-filter-btn" class="tag-filter-btn" title="Filter by tag">
+                            <button id="tag-filter-btn" class="tag-filter-btn" data-tooltip="Filter by tag" aria-label="Filter by tag">
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/>
                                     <circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none"/>
@@ -368,7 +368,7 @@
                                 <!-- Tags populated by JS -->
                             </div>
                         </div>
-                        <button id="trash-btn" class="notes-header-btn trash-btn" title="Trash">
+                        <button id="trash-btn" class="notes-header-btn trash-btn" data-tooltip="Trash" aria-label="Trash">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M3 6h18"/>
                                 <path d="M8 6V4h8v2"/>
@@ -377,7 +377,7 @@
                                 <path d="M14 11v6"/>
                             </svg>
                         </button>
-                        <button id="new-note-btn" class="new-note-btn" title="New Note (Ctrl+N)">+ New</button>
+                        <button id="new-note-btn" class="new-note-btn" data-tooltip="New Note" data-shortcut="Ctrl+N" aria-label="New Note (Ctrl+N)">+ New</button>
                     </div>
                 </div>
                 <div class="search-box-container">
@@ -520,12 +520,12 @@
 
         <!-- Popups - positioned absolutely within app container -->
         <div id="color-palette-popup" class="color-palette-popup" hidden>
-            <button class="color-btn" data-color="#ffffff" title="White" aria-label="White color" style="background-color: #ffffff;"></button>
-            <button class="color-btn" data-color="#ffff00" title="Yellow" aria-label="Yellow color" style="background-color: #ffff00;"></button>
-            <button class="color-btn" data-color="#ff5555" title="Red" aria-label="Red color" style="background-color: #ff5555;"></button>
-            <button class="color-btn" data-color="#55ff55" title="Green" aria-label="Green color" style="background-color: #55ff55;"></button>
-            <button class="color-btn" data-color="#5555ff" title="Blue" aria-label="Blue color" style="background-color: #5555ff;"></button>
-            <button class="color-btn" data-color="#000000" title="Black" aria-label="Black color" style="background-color: #000000; border: 1px solid #444;"></button>
+            <button class="color-btn" data-color="#ffffff" data-tooltip="White" aria-label="White color" style="background-color: #ffffff;"></button>
+            <button class="color-btn" data-color="#ffff00" data-tooltip="Yellow" aria-label="Yellow color" style="background-color: #ffff00;"></button>
+            <button class="color-btn" data-color="#ff5555" data-tooltip="Red" aria-label="Red color" style="background-color: #ff5555;"></button>
+            <button class="color-btn" data-color="#55ff55" data-tooltip="Green" aria-label="Green color" style="background-color: #55ff55;"></button>
+            <button class="color-btn" data-color="#5555ff" data-tooltip="Blue" aria-label="Blue color" style="background-color: #5555ff;"></button>
+            <button class="color-btn" data-color="#000000" data-tooltip="Black" aria-label="Black color" style="background-color: #000000; border: 1px solid #444;"></button>
         </div>
 
         <div id="tag-selector-dropdown" class="tag-selector-dropdown" hidden>

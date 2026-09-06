@@ -18,10 +18,11 @@
 
 const { normalizeClipboardText, parseSpreadsheetPlainText } = require('./spreadsheet-paste.js');
 
-// Node type constants (identical values to the DOM `Node` interface). Declared
-// locally so the pure helpers never depend on the browser-only `Node` global.
-const TEXT_NODE = 1;
-const ELEMENT_NODE = 3;
+// Node type constants — MUST match the DOM `Node` interface
+// (ELEMENT_NODE = 1, TEXT_NODE = 3). Declared locally so the pure helpers
+// never depend on the browser-only `Node` global.
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
 
 const EXCEL_NOISE_MEDIA_SELECTOR = 'img, image, picture, object, embed, canvas, svg, v\\:shape, v\\:group, v\\:rect, v\\:imagedata';
 
@@ -288,6 +289,8 @@ function sanitizePastedTableHtml(html, plainText = '') {
 }
 
 module.exports = {
+    ELEMENT_NODE,
+    TEXT_NODE,
     EXCEL_NOISE_MEDIA_SELECTOR,
     cellLooksEmpty,
     countLeadingEmptyPlainRows,

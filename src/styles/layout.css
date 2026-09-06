@@ -239,10 +239,10 @@
 
 .app.focus-mode.peek-collapsed .note-title-wrapper {
     /* Long note names: the strip scrolls horizontally instead of clipping
-       (title-fit widens the input; this wrapper is the scroll area). */
+       (title-fit widens the input; this wrapper is the scroll area).
+       Thumb chrome lives on the shared .scroll-thin recipe in shell.css. */
     overflow-x: auto;
     overflow-y: hidden;
-    scrollbar-width: thin;
 }
 
 /* --- "App icon" collapsed style ----------------------------------------

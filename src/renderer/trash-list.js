@@ -42,13 +42,14 @@ function buildTrashListItem(note) {
     restoreButton.className = 'trash-restore-btn';
     restoreButton.dataset.trashAction = 'restore';
     restoreButton.textContent = 'Restore';
-    restoreButton.title = 'Restore note';
+    restoreButton.dataset.tooltip = 'Restore note';
 
     const deleteButton = document.createElement('button');
     deleteButton.className = 'trash-delete-btn';
     deleteButton.dataset.trashAction = 'delete';
     deleteButton.innerHTML = '&times;';
-    deleteButton.title = 'Permanently delete';
+    deleteButton.dataset.tooltip = 'Permanently delete';
+    deleteButton.setAttribute('aria-label', 'Permanently delete');
 
     buttons.appendChild(restoreButton);
     buttons.appendChild(deleteButton);

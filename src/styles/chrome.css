@@ -649,7 +649,6 @@
     padding: 4px 0;
     flex: 1;
     min-height: 30px;
-    scrollbar-width: thin;
 }
 
 .tag-selector-item {

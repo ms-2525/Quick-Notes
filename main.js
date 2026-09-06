@@ -672,7 +672,11 @@ ipcMain.handle(IPC_CHANNELS.GET_DATA_PATH, () => {
 
 ipcMain.handle(IPC_CHANNELS.OPEN_DATA_FOLDER, async () => {
     try {
-        await shell.openPath(NOTES_DIR);
+        // openPath resolves to an error string on failure, or "" on success.
+        const errorMessage = await shell.openPath(NOTES_DIR);
+        if (errorMessage) {
+            return { success: false, error: errorMessage };
+        }
         return { success: true };
     } catch (error) {
         console.error('Failed to open data folder:', error);
@@ -714,7 +718,10 @@ ipcMain.handle(IPC_CHANNELS.OPEN_NOTE_FILE, async (_event, noteId) => {
         const match = await noteRepository.findActiveNote(noteId);
         if (!match) return { success: false, error: 'Note file not found' };
 
-        await shell.openPath(match.filepath);
+        const errorMessage = await shell.openPath(match.filepath);
+        if (errorMessage) {
+            return { success: false, error: errorMessage };
+        }
         return { success: true };
     } catch (error) {
         console.error('Failed to open note file:', error);

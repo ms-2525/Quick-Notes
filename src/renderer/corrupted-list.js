@@ -71,7 +71,7 @@ function buildCorruptedListItem(entry) {
     button.dataset.corruptedAction = 'restore';
     button.textContent = 'Restore';
     button.disabled = !isCorruptedEntryRestorable(entry);
-    button.title = recoverable
+    button.dataset.tooltip = recoverable
         ? 'Restore this note into your notes list'
         : 'This file cannot be restored automatically';
 

@@ -106,13 +106,13 @@ test('buildCorruptedListItem keeps the Settings-card chrome and disables unresto
         assert.equal(button.dataset.corruptedAction, 'restore');
         assert.equal(button.textContent, 'Restore');
         assert.equal(button.disabled, false);
-        assert.equal(button.title, 'Restore this note into your notes list');
+        assert.equal(button.dataset.tooltip, 'Restore this note into your notes list');
 
         const broken = buildCorruptedListItem({ filename: '', size: 5, recovered: false, error: 'bad meta' });
         assert.equal(broken.dataset.filename, '');
         const brokenButton = broken.children[1];
         assert.equal(brokenButton.disabled, true);
-        assert.equal(brokenButton.title, 'This file cannot be restored automatically');
+        assert.equal(brokenButton.dataset.tooltip, 'This file cannot be restored automatically');
         assert.equal(broken.children[0].children[1].textContent, '5 B · bad meta');
     } finally {
         cleanup();

@@ -77,7 +77,7 @@ function createNoteHtml(note) {
         b, strong { font-weight: 700; }
         i, em { font-style: italic; }
         u { text-decoration: underline; }
-        a { color: #6366f1; }
+        a { color: #6b9bcf; } /* matches tokens.css --accent */
     </style>
 </head>
 <body>

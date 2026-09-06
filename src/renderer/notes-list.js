@@ -95,19 +95,22 @@ function buildNoteListItem(note, {
     deleteButton.className = 'note-delete-btn';
     deleteButton.dataset.noteAction = 'delete';
     deleteButton.innerHTML = '&times;';
-    deleteButton.title = 'Delete note';
+    deleteButton.dataset.tooltip = 'Delete note';
+    deleteButton.setAttribute('aria-label', 'Delete note');
 
     const pinButton = document.createElement('button');
     pinButton.className = 'note-pin-btn';
     pinButton.dataset.noteAction = 'pin';
     pinButton.innerHTML = note.pinned ? '★' : '☆';
-    pinButton.title = note.pinned ? 'Unpin note' : 'Pin note';
+    pinButton.dataset.tooltip = note.pinned ? 'Unpin note' : 'Pin note';
+    pinButton.setAttribute('aria-label', pinButton.dataset.tooltip);
 
     const openButton = document.createElement('button');
     openButton.className = 'note-export-btn';
     openButton.dataset.noteAction = 'open';
     openButton.innerHTML = OPEN_NOTE_ICON_SVG;
-    openButton.title = 'Open HTML file in browser';
+    openButton.dataset.tooltip = 'Open HTML file in browser';
+    openButton.setAttribute('aria-label', 'Open HTML file in browser');
 
     const actions = document.createElement('div');
     actions.className = 'note-item-actions';

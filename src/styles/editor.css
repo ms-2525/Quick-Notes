@@ -272,8 +272,6 @@
     margin: 0.8em 0;
     user-select: text;
     -webkit-user-select: text;
-    scrollbar-width: thin;
-    scrollbar-color: var(--scroll-thumb) var(--scroll-track);
 }
 
 .editor table {
@@ -383,7 +381,7 @@
 }
 
 .table-context-menu button.destructive {
-    color: #ff8a8a;
+    color: var(--danger);
 }
 
 .table-context-menu-divider {

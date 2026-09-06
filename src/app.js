@@ -343,7 +343,7 @@ const notesListController = createNotesListController({
     onSelectNote: noteId => selectNote(noteId, { scrollToBottom: true }),
     onDeleteNote: (noteId, event) => deleteNote(noteId, event),
     onTogglePin: (noteId, event) => togglePin(noteId, event),
-    onOpenNote: noteId => callApi('openNoteFile', noteId),
+    onOpenNote: noteId => openNoteFile(noteId),
     onSelectTag: tag => tagsController.selectTag(tag),
     onAfterRender: () => updateNavigationButtonsState(),
 });
@@ -381,7 +381,7 @@ const corruptedListController = createCorruptedListController({
             'error'
         );
     },
-    onLoadError: error => console.error('Failed to load corrupted notes:', error),
+    onLoadError: error => reportActionFailure('Could not load corrupted notes.', error),
 });
 
 /** Settings panel bindings + live apply (transparency, dock, fonts, cleanup, etc.). */
@@ -449,8 +449,8 @@ const settingsController = createSettingsController({
             'error'
         );
     },
-    onOpenDataFolderError: error => console.error('Failed to open data folder:', error),
-    onCleanupError: error => console.error('Failed to cleanup images:', error),
+    onOpenDataFolderError: error => reportActionFailure('Could not open the notes folder.', error),
+    onCleanupError: error => reportActionFailure('Could not clean unused images.', error),
     onLoadDataPathError: error => console.error('Failed to load data path:', error),
     onLoadBackupStatusError: error => console.error('Failed to load backup status:', error),
 });
@@ -1489,6 +1489,19 @@ function insertDateTimeStamp() {
     state.richEditor?.insertText(stamp);
 }
 
+async function openNoteFile(noteId) {
+    let result;
+    try {
+        result = await callApi('openNoteFile', noteId);
+    } catch (error) {
+        reportActionFailure('Could not open that note file.', error);
+        return;
+    }
+    if (!result?.success) {
+        reportActionFailure('Could not open that note file.', result?.error);
+    }
+}
+
 function handleLinkClicks(event) {
     if (event.target.tagName === 'A') {
         event.preventDefault();
@@ -1598,7 +1611,13 @@ async function handleEditorImagePaste(event) {
             return;
         }
         const filePath = await callApi('saveImage', buffer);
-        if (filePath) state.richEditor?.insertImage(filePath);
+        // saveImage returns null on size/IO failure instead of throwing —
+        // paste was already cancelled, so a missing path must toast.
+        if (!filePath) {
+            reportActionFailure('Could not save the pasted image.');
+            return;
+        }
+        state.richEditor?.insertImage(filePath);
     } catch (error) {
         reportActionFailure('Could not save the pasted image.', error);
     }
@@ -2785,9 +2804,6 @@ function insertTableAtCursor() {
     }
 }
 
-// ========================================
-// TIME FORMAT
-// ========================================
 // ========================================
 // AUTO-BACKUP
 // ========================================

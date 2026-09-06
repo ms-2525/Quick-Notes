@@ -150,6 +150,13 @@ test('save and trash preview guards protect note data', () => {
     assert.match(appSource, /restoreEditorAfterTrashPreview\(\)/);
     assert.match(appSource, /note\.title \|\| ''/);
     assert.match(appSource, /Could not save your latest changes\. Close cancelled\./);
+    assert.match(appSource, /if \(!filePath\)/);
+    assert.match(appSource, /Could not save the pasted image\./);
+    assert.match(appSource, /function openNoteFile/);
+    assert.match(appSource, /Could not open that note file\./);
+    assert.match(appSource, /Could not load corrupted notes\./);
+    assert.match(appSource, /Could not open the notes folder\./);
+    assert.match(appSource, /Could not clean unused images\./);
     assert.match(appSource, /cancelClose/);
     assert.match(appSource, /Daily backup incomplete/);
     assert.match(appSource, /Daily backup failed/);
@@ -503,7 +510,7 @@ test('chrome parity: tokens own accent, danger, scrollbar and stacking', () => {
         );
         assert.doesNotMatch(
             css,
-            /#ff6b6b|#ff5555|255,\s*107,\s*107|239,\s*68,\s*68/,
+            /#ff6b6b|#ff5555|#ff8a8a|255,\s*107,\s*107|239,\s*68,\s*68/,
             'danger tints must derive from --danger / --danger-rgb, never a raw red'
         );
     }
@@ -517,6 +524,12 @@ test('chrome parity: tokens own accent, danger, scrollbar and stacking', () => {
     // copied per-surface stacks are gone; the utility owns the recipe.
     assert.match(tokensSource, /--scroll-track:[\s\S]*--scroll-thumb-hover:/);
     assert.match(shellSource, /\.scroll-thin::-webkit-scrollbar/);
+    assert.match(shellSource, /scrollbar-width:\s*thin/);
+    assert.doesNotMatch(
+        responsiveSource,
+        /\.bottom-bar::-webkit-scrollbar\s*\{[^}]*height:\s*6px/,
+        'tiny-window override must not copy the thin-scrollbar recipe'
+    );
     for (const css of [chromeSource, editorSource, layoutSource, responsiveSource]) {
         assert.doesNotMatch(
             css,
@@ -539,6 +552,39 @@ test('chrome parity: tokens own accent, danger, scrollbar and stacking', () => {
     assert.doesNotMatch(read('src/renderer/tags.js'), /tagSelectorBtn\.title/);
     assert.match(indexSource, /id="save-indicator"[^>]*data-tooltip=/);
     assert.match(chromeSource, /\.bottom-bar-btn:disabled/);
+
+    // Control chrome uses the shared tooltip, not a second native title.
+    for (const id of ['help-btn', 'tag-filter-btn', 'trash-btn', 'new-note-btn']) {
+        assert.match(
+            indexSource,
+            new RegExp(`id="${id}"[^>]*data-tooltip=`),
+            `#${id} must opt into the shared tooltip`
+        );
+        assert.doesNotMatch(
+            indexSource,
+            new RegExp(`id="${id}"[^>]*\\stitle="`),
+            `#${id} must not use the native title tooltip`
+        );
+    }
+    assert.doesNotMatch(indexSource, /class="color-btn"[^>]*\stitle="/);
+    assert.doesNotMatch(
+        read('src/renderer/notes-list.js'),
+        /deleteButton\.title|pinButton\.title|openButton\.title/
+    );
+    assert.doesNotMatch(
+        read('src/renderer/trash-list.js'),
+        /restoreButton\.title|deleteButton\.title/
+    );
+
+    // Exported-note HTML must use the charcoal accent, not leftover indigo.
+    const noteFormatSource = read('src/main/note-format.js');
+    assert.doesNotMatch(noteFormatSource, /#6366f1/);
+    assert.match(noteFormatSource, /a \{ color: #6b9bcf; \}/);
+
+    // DOM nodeType constants must match the real Node interface.
+    const excelSource = read('src/editor/excel-table-html.js');
+    assert.match(excelSource, /const ELEMENT_NODE = 1/);
+    assert.match(excelSource, /const TEXT_NODE = 3/);
 
     // HTML chrome details: the pre-JS font-size display matches
     // DEFAULT_SETTINGS.fontSize, and the duplicated .help-panel.visible

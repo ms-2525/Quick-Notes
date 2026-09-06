@@ -482,7 +482,10 @@ function createSettingsController({
         if (d.openDataFolderBtn) {
             on(d.openDataFolderBtn, 'click', async () => {
                 try {
-                    await openDataFolder();
+                    const result = await openDataFolder();
+                    if (result && result.success === false) {
+                        onOpenDataFolderError?.(new Error(result.error || 'Could not open the notes folder.'));
+                    }
                 } catch (error) {
                     onOpenDataFolderError?.(error);
                 }
@@ -496,7 +499,11 @@ function createSettingsController({
                     d.cleanupImagesBtn.textContent = 'Cleaning...';
 
                     const result = await cleanupImages();
-                    showCleanupResult(d.cleanupResult, formatCleanupImagesResult(result));
+                    const formatted = formatCleanupImagesResult(result);
+                    showCleanupResult(d.cleanupResult, formatted);
+                    if (formatted.kind === 'error') {
+                        onCleanupError?.(new Error(formatted.text));
+                    }
                 } catch (error) {
                     onCleanupError?.(error);
                     showCleanupResult(d.cleanupResult, {

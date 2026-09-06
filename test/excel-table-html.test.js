@@ -2,6 +2,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const {
+    ELEMENT_NODE,
+    TEXT_NODE,
     cellLooksEmpty,
     countLeadingEmptyPlainRows,
     countTrailingEmptyPlainRows,
@@ -12,6 +14,7 @@ const {
     rowLooksEmpty,
     sanitizeElementAttributes,
     sanitizePastedTableHtml,
+    simplifyExcelCell,
 } = require('../src/editor/excel-table-html.js');
 
 // ----------------------------------------
@@ -266,6 +269,39 @@ test('pickBestTables keeps the richest table and discards empty scratch tables',
 // ----------------------------------------
 // sanitizePastedTableHtml guards (the DOMParser pipeline itself is e2e)
 // ----------------------------------------
+
+test('TEXT_NODE and ELEMENT_NODE match the DOM Node interface', () => {
+    // A swapped pair would keep wrapping <p> cells instead of unwrapping them.
+    assert.equal(ELEMENT_NODE, 1);
+    assert.equal(TEXT_NODE, 3);
+});
+
+test('simplifyExcelCell unwraps a single wrapping paragraph using real nodeTypes', () => {
+    const paragraph = {
+        nodeType: ELEMENT_NODE,
+        tagName: 'P',
+        textContent: 'hello',
+        innerHTML: 'hello',
+        querySelector() { return null; },
+        cloneNode() {
+            return { textContent: 'hello', querySelectorAll() { return []; } };
+        },
+    };
+    const cell = {
+        childNodes: [paragraph],
+        innerHTML: '<p>hello</p>',
+        textContent: 'hello',
+        querySelectorAll() { return []; },
+        querySelector() { return null; },
+        cloneNode() {
+            return { textContent: 'hello', querySelectorAll() { return []; } };
+        },
+    };
+
+    simplifyExcelCell(cell);
+
+    assert.equal(cell.innerHTML, 'hello');
+});
 
 test('sanitizePastedTableHtml passes HTML through unchanged without a DOM', () => {
     // Node has no DOMParser; the editor bundle does. This guard keeps the

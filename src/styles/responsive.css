@@ -115,8 +115,9 @@
         padding-bottom: 2px;
     }
     
-    .bottom-bar::-webkit-scrollbar {
-        height: 6px !important;
+    /* Tiny windows must SHOW the shared thin bar (recipe in shell.css);
+       this override only un-hides it — do not copy thumb colours here. */
+    .bottom-bar.scroll-thin::-webkit-scrollbar {
         display: block !important;
     }
 

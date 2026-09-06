@@ -34,20 +34,30 @@ body {
    Only the thumb styling lives here; WHAT scrolls stays owned by each
    surface's own overflow rules.
    ======================================== */
+.scroll-thin,
+.editor .tableWrapper,
+.app.focus-mode.peek-collapsed .note-title-wrapper {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+
 .scroll-thin::-webkit-scrollbar,
-.editor .tableWrapper::-webkit-scrollbar {
+.editor .tableWrapper::-webkit-scrollbar,
+.app.focus-mode.peek-collapsed .note-title-wrapper::-webkit-scrollbar {
     width: 6px;
     height: 6px;
 }
 
 .scroll-thin::-webkit-scrollbar-track,
-.editor .tableWrapper::-webkit-scrollbar-track {
+.editor .tableWrapper::-webkit-scrollbar-track,
+.app.focus-mode.peek-collapsed .note-title-wrapper::-webkit-scrollbar-track {
     background: var(--scroll-track);
     border-radius: var(--radius-full);
 }
 
 .scroll-thin::-webkit-scrollbar-thumb,
-.editor .tableWrapper::-webkit-scrollbar-thumb {
+.editor .tableWrapper::-webkit-scrollbar-thumb,
+.app.focus-mode.peek-collapsed .note-title-wrapper::-webkit-scrollbar-thumb {
     background: var(--scroll-thumb);
     border-radius: var(--radius-full);
     border: 1px solid transparent;
@@ -55,12 +65,14 @@ body {
 }
 
 .scroll-thin::-webkit-scrollbar-thumb:hover,
-.editor .tableWrapper::-webkit-scrollbar-thumb:hover {
+.editor .tableWrapper::-webkit-scrollbar-thumb:hover,
+.app.focus-mode.peek-collapsed .note-title-wrapper::-webkit-scrollbar-thumb:hover {
     background: var(--scroll-thumb-hover);
 }
 
 .scroll-thin::-webkit-scrollbar-thumb:active,
-.editor .tableWrapper::-webkit-scrollbar-thumb:active {
+.editor .tableWrapper::-webkit-scrollbar-thumb:active,
+.app.focus-mode.peek-collapsed .note-title-wrapper::-webkit-scrollbar-thumb:active {
     background: var(--scroll-thumb-active);
 }
 

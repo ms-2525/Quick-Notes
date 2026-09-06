@@ -30,6 +30,8 @@ test('note HTML round trips metadata and nested content', () => {
     assert.equal(parsed.note.content, note.content);
     assert.equal(parsed.note.pinned, true);
     assert.deepEqual(parsed.note.tags, note.tags);
+    assert.match(html, /a \{ color: #6b9bcf; \}/);
+    assert.doesNotMatch(html, /#6366f1/);
 });
 
 test('note parser keeps an intentionally empty note empty', () => {
