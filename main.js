@@ -4,11 +4,11 @@ const fs = require('fs');
 const { promisify } = require('util');
 const { CONSTANTS, normalizeSettings } = require('./src/constants.js');
 const { IPC_CHANNELS } = require('./src/ipc-channels.js');
-const { fileExists } = require('./src/main/file-utils.js');
 const { createNoteRepository } = require('./src/main/note-repository.js');
 const { createBackupService } = require('./src/main/backup-service.js');
 const { createImageService } = require('./src/main/image-service.js');
 const { createSettingsStore } = require('./src/main/settings-store.js');
+const { createSettingsApplier } = require('./src/main/settings-apply.js');
 const { createSerialQueue } = require('./src/main/serial-queue.js');
 const { registerIpcHandlers } = require('./src/main/register-ipc.js');
 const {
@@ -73,6 +73,9 @@ const noteRepository = createNoteRepository({
 const backupService = createBackupService(NOTES_DIR);
 const imageService = createImageService({
     imagesDir: IMAGES_DIR,
+    // Pre-campaign image location (userData/images); migrateLegacyImages()
+    // moves it into the notes folder once at startup, then removes it.
+    legacyImagesDir: path.join(USER_DATA_PATH, 'images'),
     contentDirs: [NOTES_DIR, TRASH_DIR],
     openPath: filePath => shell.openPath(filePath),
     maxImageBytes: CONSTANTS.MAX_IMAGE_BYTES
@@ -174,57 +177,6 @@ function persistSettings(settings) {
     return saved;
 }
 
-// Migrate images from old location to new location (inside notes folder)
-async function migrateImagesFolder() {
-    try {
-        const oldImagesDir = path.join(USER_DATA_PATH, 'images');
-        
-        // Check if old images folder exists
-        const oldExists = await fileExists(oldImagesDir);
-        const newExists = await fileExists(IMAGES_DIR);
-        
-        if (!oldExists) return; // Nothing to migrate
-        if (newExists) {
-            // New folder exists, check if it has files
-            const newFiles = await readdir(IMAGES_DIR);
-            if (newFiles.length > 0) {
-                // Both exist and new has files - don't migrate to avoid conflicts
-                return;
-            }
-        }
-        
-        console.log('Migrating images from old location to notes/images...');
-        const files = await readdir(oldImagesDir);
-        let movedCount = 0;
-        
-        for (const filename of files) {
-            const oldPath = path.join(oldImagesDir, filename);
-            const newPath = path.join(IMAGES_DIR, filename);
-            
-            try {
-                const stats = await stat(oldPath);
-                if (stats.isDirectory()) continue;
-                
-                await rename(oldPath, newPath);
-                movedCount++;
-            } catch (error) {
-                console.error('Failed to migrate image:', filename, error);
-            }
-        }
-        
-        console.log(`Migrated ${movedCount} images to notes/images folder`);
-        
-// Try to remove old empty folder
-        try {
-            await fs.promises.rm(oldImagesDir, { recursive: true, force: true });
-        } catch {
-            // Folder not empty or other error - ignore
-        }
-    } catch (error) {
-        console.error('Failed to migrate images folder:', error);
-    }
-}
-
 // ========================================
 // FILE OPERATIONS
 // ========================================
@@ -233,8 +185,25 @@ async function migrateImagesFolder() {
 // ========================================
 let currentSettings = settingsStore.load();
 
-// Sync dock state with loaded settings
-dockService.syncDockStateDefaults(currentSettings);
+// Settings application pipeline: merge → pin/capture → dock reposition →
+// persist → peek resync, with rollback on failure. The queues stay in this
+// file — the module only receives an enqueueDockOperation-wrapped reposition
+// (see the UPDATE_SETTINGS handler), so settings → dock remains the one
+// nesting direction and the queues cannot deadlock.
+const settingsApplier = createSettingsApplier({
+    getSettings: () => currentSettings,
+    setSettings: next => { currentSettings = next; },
+    normalizeSettings,
+    persistSettings,
+    dockState,
+    applyAlwaysOnTop: () => alwaysOnTopService.apply(),
+    repositionDockedAppBar: reason => enqueueDockOperation(
+        () => dockService.repositionDockedAppBar(reason)
+    ),
+    applyCaptureProtection,
+    setPeekMode: () => peekService.setMode(),
+    syncPeekPointerPolling,
+});
 
 function shouldProtectWindowFromCapture() {
     return Boolean(
@@ -293,7 +262,7 @@ if (!gotTheLock) {
             return;
         }
 
-        await migrateImagesFolder();
+        await imageService.migrateLegacyImages();
         createWindow();
 
         // AppBar changes alter the display work area. Ignore those self-generated
@@ -412,8 +381,8 @@ function createWindow() {
     const windowY = initialBounds.y;
 
     // Use consistent minimum sizes from constants
-    const minWidth = CONSTANTS.MIN_FLOATING_WIDTH || 240;
-    const minHeight = CONSTANTS.MIN_FLOATING_HEIGHT || 320;
+    const minWidth = CONSTANTS.MIN_FLOATING_WIDTH;
+    const minHeight = CONSTANTS.MIN_FLOATING_HEIGHT;
     
     let windowOptions = {
         width: windowWidth,
@@ -568,6 +537,8 @@ function createWindow() {
 
     mainWindow.on('closed', () => {
         stopPeekPointerPolling();
+        // Cancel peek timers/glide tweens so nothing fires after the window is gone.
+        peekService.dispose();
         alwaysOnTopService.dispose();
         mainWindow = null;
     });
@@ -711,55 +682,8 @@ ipcMain.handle(IPC_CHANNELS.OPEN_DATA_FOLDER, async () => {
 
 ipcMain.handle(IPC_CHANNELS.UPDATE_SETTINGS, async (_event, newSettings) => {
     return enqueueSettingsUpdate(async () => {
-        const previousSettings = currentSettings;
-        const previousDockSide = currentSettings.dockSide;
-        const previousDockWidth = currentSettings.dockWidth;
-        const merged = normalizeSettings({ ...currentSettings, ...newSettings });
-        
-        dockState.floatingAlwaysOnTop = merged.floatingAlwaysOnTop;
-        // Assign before applying: alwaysOnTopService.apply() reads the live
-        // settings, so the window pin must see the merged values.
-        currentSettings = merged;
-
-        if (!dockState.isDocked && mainWindow) {
-            alwaysOnTopService.apply();
-        }
-
-        applyCaptureProtection();
-
-        const dockGeometryChanged = previousDockSide !== currentSettings.dockSide
-            || Number(previousDockWidth) !== Number(currentSettings.dockWidth);
-        if (dockState.isDocked && dockGeometryChanged) {
-            const repositioned = await enqueueDockOperation(
-                () => dockService.repositionDockedAppBar('dock settings changed')
-            );
-            if (!repositioned) {
-                currentSettings = previousSettings;
-                dockState.floatingAlwaysOnTop = previousSettings.floatingAlwaysOnTop;
-                applyCaptureProtection();
-                await enqueueDockOperation(
-                    () => dockService.repositionDockedAppBar('restore previous dock settings')
-                );
-                throw new Error('Failed to apply dock side/width while docked');
-            }
-        }
-
-        if (!persistSettings(currentSettings)) {
-            // Roll back in-memory settings so UI and disk stay aligned.
-            currentSettings = previousSettings;
-            dockState.floatingAlwaysOnTop = previousSettings.floatingAlwaysOnTop;
-            if (!dockState.isDocked && mainWindow) {
-                alwaysOnTopService.apply();
-            }
-            applyCaptureProtection();
-            throw new Error('Could not save settings to disk. Check free space and folder permissions.');
-        }
-
-        // Keep the peek state machine in sync with the persisted setting.
-        peekService.setMode(currentSettings.peekMode === true);
-        syncPeekPointerPolling();
-
-        return { settings: currentSettings, dockState };
+        const applied = await settingsApplier.applySettings(newSettings);
+        return { settings: applied.settings, dockState: composePublicDockState() };
     });
 });
 
@@ -820,8 +744,23 @@ ipcMain.handle(IPC_CHANNELS.RESIZE_WINDOW, (_event, { width, height, position = 
 // ========================================
 // DOCK LOGIC
 // ========================================
+/**
+ * Renderer-facing dock state: runtime flags from the dock service bag plus
+ * dock geometry/pin mirrored from the live settings. The bag itself no
+ * longer stores copies — settings.json is the single source of truth for
+ * side, width and the floating pin (compose here, never store).
+ */
+function composePublicDockState() {
+    return {
+        ...dockState,
+        dockSide: currentSettings.dockSide,
+        dockWidth: currentSettings.dockWidth,
+        floatingAlwaysOnTop: currentSettings.floatingAlwaysOnTop,
+    };
+}
+
 ipcMain.handle(IPC_CHANNELS.GET_SIDEBAR_MODE, () => {
-    return dockState;
+    return composePublicDockState();
 });
 
 ipcMain.handle(IPC_CHANNELS.TOGGLE_SIDEBAR_MODE, async () => {
@@ -845,6 +784,6 @@ ipcMain.handle(IPC_CHANNELS.TOGGLE_SIDEBAR_MODE, async () => {
     // Peek must not fight the AppBar: suspend/expand around dock changes.
     peekService.handleDockChanged();
 
-    console.log(`[dock] Toggle completed: ${requestedMode}; state=`, dockState);
-    return dockState;
+    console.log(`[dock] Toggle completed: ${requestedMode}; state=`, composePublicDockState());
+    return composePublicDockState();
 });

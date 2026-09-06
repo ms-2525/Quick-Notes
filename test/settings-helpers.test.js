@@ -3,7 +3,6 @@ const test = require('node:test');
 const {
     createSettingsController,
     formatBackupStatus,
-    formatByteSize,
     formatCleanupImagesResult,
     pickSettings,
     settingsHaveChanges,
@@ -176,12 +175,6 @@ test('createSettingsController keeps prior settings when remote save fails', asy
     await controller.update({ fontSize: 22 });
     assert.equal(errors, 1);
     assert.equal(settings.fontSize, baseSettings.fontSize);
-});
-
-test('formatByteSize formats common sizes', () => {
-    assert.equal(formatByteSize(500), '500 B');
-    assert.equal(formatByteSize(2048), '2.0 KB');
-    assert.equal(formatByteSize(2 * 1024 * 1024), '2.0 MB');
 });
 
 test('settingsHaveChanges detects peek collapsed style changes', () => {

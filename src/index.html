@@ -74,8 +74,11 @@
                 <!-- Title removed as requested -->
             </div>
 
-            <!-- Save indicator - title attribute is updated dynamically by JS -->
-            <div id="save-indicator" class="save-indicator" title="All changes saved">
+            <!-- Save indicator - data-tooltip is updated dynamically by JS
+                 and shown by the shared tooltip controller (never a native
+                 title: the dot itself is pointer-events:none, so the
+                 container is the hover target). -->
+            <div id="save-indicator" class="save-indicator" data-tooltip="All changes saved">
                 <span class="save-dot" id="save-dot"></span>
             </div>
 
@@ -138,7 +141,7 @@
         </div>
 
         <!-- SETTINGS PANEL -->
-        <div id="settings-panel" class="settings-panel" aria-hidden="true">
+        <div id="settings-panel" class="settings-panel scroll-thin" aria-hidden="true">
             <div class="settings-panel-header">
                 <span class="settings-panel-title">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -299,7 +302,7 @@
         <!-- ================================
              HELP PANEL
              ================================ -->
-        <div id="help-panel" class="help-panel" aria-hidden="true">
+        <div id="help-panel" class="help-panel scroll-thin" aria-hidden="true">
             <div class="help-panel-header">
                 <span>Keyboard Shortcuts</span>
                 <button id="close-help-btn" class="help-close-btn" aria-label="Close help">&times;</button>
@@ -324,8 +327,6 @@
                     <div class="help-item"><kbd>[]</kbd> <span>Checkbox</span></div>
                     <div class="help-item"><kbd>#</kbd> … <kbd>####</kbd> <span>Heading</span></div>
                     <div class="help-item"><kbd>---</kbd> <span>Divider</span></div>
-                    <div class="help-item"><kbd>&gt;</kbd> <span>Quote block</span></div>
-                    <div class="help-item"><kbd>```</kbd> <span>Code block</span></div>
                     <div class="help-item"><span>Tables: bottom-bar button, paste from Excel/Sheets, right‑click cell for rows/columns</span></div>
                 </div>
                 <div class="help-section">
@@ -363,7 +364,7 @@
                                 </svg>
                                 <span>Tags</span>
                             </button>
-                            <div id="tag-filter-dropdown" class="tag-filter-dropdown">
+                            <div id="tag-filter-dropdown" class="tag-filter-dropdown scroll-thin">
                                 <!-- Tags populated by JS -->
                             </div>
                         </div>
@@ -382,15 +383,18 @@
                 <div class="search-box-container">
                     <input type="text" id="search-input" class="search-input" placeholder="Search notes..." autocomplete="off">
                 </div>
-                <ul id="notes-list" class="notes-list">
+                <ul id="notes-list" class="notes-list scroll-thin">
                     <!-- Notes populated by app.js -->
                 </ul>
                 <div id="trash-panel" class="trash-panel" aria-hidden="true">
                     <div class="trash-panel-header">
                         <span>Trash</span>
-                        <button id="close-trash-btn" class="trash-close-btn" aria-label="Close trash">&times;</button>
+                        <div class="trash-header-actions">
+                            <button id="empty-trash-btn" class="trash-empty-btn" data-tooltip="Empty Trash" aria-label="Empty Trash">Empty Trash</button>
+                            <button id="close-trash-btn" class="trash-close-btn" aria-label="Close trash">&times;</button>
+                        </div>
                     </div>
-                    <div id="trash-list" class="trash-list"></div>
+                    <div id="trash-list" class="trash-list scroll-thin"></div>
                 </div>
             </div>
 
@@ -416,7 +420,7 @@
                         </svg>
                     </button>
                 </div>
-                <div id="editor" class="editor"
+                <div id="editor" class="editor scroll-thin"
                     placeholder="Start typing…&#10;&#10;Type at the start of a line, then Space:&#10;-  or *   bullet list&#10;1.         numbered list&#10;[]         checkbox&#10;# ## ###   headings&#10;---        divider&#10;&#10;Ctrl+B / Ctrl+I / Ctrl+U  bold / italic / underline&#10;Ctrl+S  save · Ctrl+;  date/time&#10;Tables: toolbar button or paste from Excel/Sheets"></div>
             </div>
             <div id="dock-splitter" class="dock-splitter" aria-hidden="true"></div>
@@ -438,31 +442,31 @@
         </div>
 
         <!-- BOTTOM BAR -->
-        <div class="bottom-bar">
+        <div class="bottom-bar scroll-thin">
             <div class="bottom-bar-left">
                 <!-- Font Color Button -->
                 <div class="font-color-container">
-                    <button id="font-color-toggle-btn" class="bottom-bar-btn" title="Font Color">
+                    <button id="font-color-toggle-btn" class="bottom-bar-btn" aria-label="Font Color" data-tooltip="Font Color">
                         <span class="font-icon-a">A</span>
                         <span id="current-color-indicator" class="color-indicator"></span>
                     </button>
                 </div>
                 
                 <div class="font-size-controls">
-                    <button id="font-size-down-btn" class="bottom-bar-btn" title="Decrease Font Size">
+                    <button id="font-size-down-btn" class="bottom-bar-btn" aria-label="Decrease font size" data-tooltip="Decrease Font Size">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M19 13H5v-2h14v2z"/>
                         </svg>
                     </button>
-                    <span id="font-size-display" class="font-size-display">13</span>
-                    <button id="font-size-up-btn" class="bottom-bar-btn" title="Increase Font Size">
+                    <span id="font-size-display" class="font-size-display">14</span>
+                    <button id="font-size-up-btn" class="bottom-bar-btn" aria-label="Increase font size" data-tooltip="Increase Font Size">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
                         </svg>
                     </button>
                 </div>
 
-                <button id="insert-table-btn" class="bottom-bar-btn" title="Insert table (3×3) — right-click cells to add rows/columns">
+                <button id="insert-table-btn" class="bottom-bar-btn" aria-label="Insert table" data-tooltip="Insert table (3×3) — right-click cells to add rows/columns">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <rect x="3" y="3" width="18" height="18" rx="2"/>
                         <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
@@ -471,7 +475,7 @@
 
                 <!-- Tag Selector Button -->
                 <div class="tag-selector-container">
-                    <button id="tag-selector-btn" class="bottom-bar-btn tag-selector-btn" title="Add tags (max 3)">
+                    <button id="tag-selector-btn" class="bottom-bar-btn tag-selector-btn" aria-label="Add tags" data-tooltip="Add tags (max 3)">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/>
                             <circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none"/>
@@ -485,28 +489,28 @@
             <div class="bottom-bar-right">
                 <div class="nav-controls">
                     <div class="nav-separator"></div>
-                    <button id="prev-note-btn" class="bottom-bar-btn" title="Previous Note">
+                    <button id="prev-note-btn" class="bottom-bar-btn" aria-label="Previous note" data-tooltip="Previous Note">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/>
                         </svg>
                     </button>
-                    <button id="next-note-btn" class="bottom-bar-btn" title="Next Note">
+                    <button id="next-note-btn" class="bottom-bar-btn" aria-label="Next note" data-tooltip="Next Note">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/>
                         </svg>
                     </button>
-                    <button id="new-note-bottom-btn" class="bottom-bar-btn" title="New Note (Ctrl+N)">
+                    <button id="new-note-bottom-btn" class="bottom-bar-btn" aria-label="New note" data-tooltip="New Note" data-shortcut="Ctrl+N">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
                         </svg>
                     </button>
-                    <button id="collapse-notes-btn" class="bottom-bar-btn" title="Collapse/Expand Notes" style="display: none;">
+                    <button id="collapse-notes-btn" class="bottom-bar-btn" aria-label="Collapse or expand notes" data-tooltip="Collapse/Expand Notes" style="display: none;">
                         <svg class="collapse-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>
                         </svg>
                     </button>
                 </div>
-                <button id="reset-size-btn-bottom" class="bottom-bar-btn" title="Reset Window Size (Ctrl+Shift+R)">
+                <button id="reset-size-btn-bottom" class="bottom-bar-btn" aria-label="Reset window size" data-tooltip="Reset Window Size" data-shortcut="Ctrl+Shift+R">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M20 3h-8c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 10h-8V5h8v8zm-4-6h-2v2h2V7z M4 21h10v-2H4V7H2v12c0 1.1.9 2 2 2z"/>
                     </svg>
@@ -529,7 +533,7 @@
                 <span>Tags (max 3)</span>
                 <span id="tag-count" class="tag-count">0/3</span>
             </div>
-            <div id="tag-selector-list" class="tag-selector-list">
+            <div id="tag-selector-list" class="tag-selector-list scroll-thin">
                 <!-- Existing tags populated here -->
             </div>
             <div class="tag-selector-create">

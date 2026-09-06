@@ -44,9 +44,11 @@ test('loaded note normalization preserves stored tags', () => {
         content: '<p>Hello</p>',
         createdAt: '2026-06-26T00:00:00.000Z',
         updatedAt: '2026-06-26T01:00:00.000Z',
-        tags: ['tax', ' audit ', '', 42, 'extra']
+        tags: ['tax', ' audit ', '', 42, 'extra', 'fourth']
     }, 0, '2026-06-26T02:00:00.000Z');
 
     assert.equal(normalized.id, 12);
-    assert.deepEqual(normalized.tags, ['tax', 'audit', 'extra']);
+    // Normalisation is hygiene only — the max-3 RULE is enforced at the
+    // tags boundary (limitTags) and when writing the file, not here.
+    assert.deepEqual(normalized.tags, ['tax', 'audit', 'extra', 'fourth']);
 });

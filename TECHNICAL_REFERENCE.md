@@ -76,8 +76,9 @@ Services under `src/main/`:
 | `note-format.js` | Note HTML serialize/parse (meta + content extractors) |
 | `note-repository.js` | Active / Trash / Corrupted file operations |
 | `backup-service.js` | Daily backup create / exists / retention cleanup |
-| `image-service.js` | Image save, open (path-restricted), orphan cleanup |
+| `image-service.js` | Image save, open (path-restricted), orphan cleanup, one-time legacy image-folder migration |
 | `settings-store.js` | settings.json load/save (temp + rename) |
+| `settings-apply.js` | UPDATE_SETTINGS pipeline: normalize/merge → pin/capture/peek → docked AppBar reposition with full rollback → persist with rollback; owns the user-facing settings error strings |
 | `dock-service.js` | AppBar dock/undock/reposition/unregister |
 | `dock-layout.js` | Pure dock/floating geometry |
 | `window-bounds.js` | Floating placement and resize bounds; stranded-window rescue bounds after a display is removed |
@@ -109,25 +110,27 @@ Renderer must not import Electron, Node FS, or raw IPC.
 | `save-controller.js` | Debounced serialized saves; claim-before-write; single pending path |
 | `notes-list.js` | Search/tag filter helpers + sidebar list controller (`createNotesListController`) |
 | `trash-list.js` | Trash panel list controller (`createTrashListController`); merge/sort helpers |
-| `tags.js` | Tag domain rules + selector/filter UI controller; persists via pending-save |
-| `settings-helpers.js` | Settings compare helpers + panel bindings / live apply (`createSettingsController`) |
+| `corrupted-list.js` | Note-recovery list controller (`createCorruptedListController`, Settings → Note recovery): row DOM, empty/load-failure states, delegated `data-corrupted-action="restore"`; owns `formatByteSize`; keeps the Settings-card chrome, not the trash skin |
+| `tags.js` | Tag domain rules + selector/filter UI controller; `note.tags` on the note object is the single source of truth; delegated clicks; persists via pending-save |
+| `settings-helpers.js` | Settings compare helpers + panel bindings / live apply (`createSettingsController`) — appearance, dock, fonts, backup status, image cleanup; no list DOM |
 | `reset-size.js` | Reset-size press decision: position cycle order + restart-after-pause rule |
 | `title-fit.js` | Overflow-only title fit for the Focus Mode title row and the peeked strip (`fitTitleInput` / `resetTitleFit`); never changes the font — the normal-mode settings font applies everywhere. Ellipsis class (row) vs horizontal-scroll widening (strip) |
-| `titlebar-overflow.js` | Pure titlebar overflow decision (`computeTitlebarOverflow`): which right-most buttons collapse into the ⋮ menu for a given width — collapses in order until the row fits; the two-pass check models the hidden ⋮ as out-of-flow (no phantom gap slots) and the zero-width drag strip as in-flow (its flex-gap slots stay budgeted) |
-| `popup-position.js` | Pure anchored-popup placement (`computeAnchoredPopupPosition`): clamp inside the viewport, open above the anchor, flip below when out of headroom. Shared by the color palette (app.js) and the tag selector (tags.js) |
+| `titlebar-overflow.js` | Titlebar overflow + BOTH quick menus. Pure decision (`computeTitlebarOverflow`): which right-most buttons collapse into the ⋮ menu for a given width — collapses in order until the row fits; the two-pass check models the hidden ⋮ as out-of-flow (no phantom gap slots) and the zero-width drag strip as in-flow (its flex-gap slots stay budgeted). DOM controller (`createTitlebarOverflowController`): the collapse order, the measure/probe policy (batched reveal → measure → restore in one synchronous turn — no width cache), the two-pass ⋮ in-flow budgeting, quick-menu item availability (`isQuickMenuActionAvailable` — docked no-ops: Resize/Pin on Top/Show All Notes; focus-mode-hidden panels: Settings/Show All Notes), item rendering + divider hiding (`computeDividerVisibility`) for the Focus Mode ⋮ AND the titlebar ⋮, popup visibility, and the ONE shared click forwarder (`forwardItemClick`); app.js only attaches the ResizeObserver and binds events |
+| `dock-split.js` | Pure dock-split math: `ratioFromPointer` (pointer → editor-pane percentage; the editor-height clamps keep both panes in view) and `clampDockRatio` (the single owner of the [MIN_RATIO, MAX_RATIO] ratio clamp with DEFAULT_RATIO fallback); app.js keeps pointer capture, the rAF hop and the `--dock-editor-ratio` write |
+| `popup-position.js` | Pure anchored-popup placement (`computeAnchoredPopupPosition`): clamp inside the viewport, open above the anchor, flip below when out of headroom. Shared by the color palette (app.js), the tag selector (tags.js), the table context menu (app.js — the click point acts as a 0×0 anchor) and the tooltip. Popup stacking is tokenized in tokens.css: `--z-popup` (colour palette, tag selector, table menu, focus menu, tag-filter dropdown) sits under `--z-toast` and `--z-tooltip` so tooltips are never covered — never use inline z-index |
 | `wheel-scroll.js` | Vertical-wheel → horizontal-scroll translation for hidden-scrollbar strips (`scrollHorizontalOnWheel`); the status bar metadata row scrolls sideways with no visible scrollbar when it overflows |
-| `tooltip.js` | Shared hover tooltip (`createTooltipController` + pure helpers): one tooltip element for all titlebar buttons, the Focus Mode title row, and the ⋮ menus. Sources opt in via `data-tooltip` / `data-shortcut` / `data-forward-target`; ⋮ menu items inherit BOTH the label and the shortcut from the real button they forward to (`data-forward-target`), so each tooltip is written once and menu items always match their button. Shows after `TOOLTIP_SHOW_DELAY_MS` of hover or keyboard focus; hides on leave/click/scroll/Escape/window blur. Positioned via `computeAnchoredPopupPosition` |
+| `tooltip.js` | Shared hover tooltip (`createTooltipController` + pure helpers): one tooltip element for all titlebar buttons, the Focus Mode title row, the ⋮ menus, the bottom-bar buttons and the save indicator. Sources opt in via `data-tooltip` / `data-shortcut` / `data-forward-target`; ⋮ menu items inherit BOTH the label and the shortcut from the real button they forward to (`data-forward-target`), so each tooltip is written once and menu items always match their button. Shows after `TOOLTIP_SHOW_DELAY_MS` of hover or keyboard focus; hides on leave/click/scroll/Escape/window blur. Positioned via `computeAnchoredPopupPosition`. `initDynamicTooltips` (app.js) is a separate fallback: native `title` on truncated TEXT only, never on buttons |
 | `utils.js` | Normalization, escaping, relative time, sort |
 
-`app.js` still owns: state object, DOM refs, action handlers (select/pin/delete/restore/preview), shell chrome (reset size clicks — decision logic in `reset-size.js` —, dock splitter, safe-close), dock layout, focus mode, titlebar overflow wiring (measures the bar, applies `computeTitlebarOverflow` decisions, owns the ⋮ popup; every measure re-probes the buttons' natural width in one synchronous batched reveal — no width cache, so the decision stays correct across the ≤240px compact breakpoint — and the ResizeObserver applies the decision synchronously, in the same frame as the resize), quick menus (the Focus Mode ⋮ and the titlebar ⋮ both forward item clicks to the real titlebar buttons — `renderQuickMenuItems` is the single source of item visibility: an item shows only when its action is available in the current mode (docked no-ops: Resize/Pin on Top/Show All Notes; focus-mode-hidden panels: Settings/Show All Notes) AND, for the ⋮ overflow, its button was collapsed; dividers hide when a neighboring item group went empty; re-derived at menu open, on every overflow re-measure and on dock changes), save indicator, metadata, debounce scheduling, `flushPendingSave()`, Tiptap adapter calls, table context menu integration.
+`app.js` still owns: state object, DOM refs, action handlers (select/pin/delete/restore/preview), shell chrome (reset size clicks — decision logic in `reset-size.js` —, dock splitter, safe-close), dock layout, focus mode, titlebar overflow wiring (attaches the ResizeObserver so the decision lands synchronously, in the same frame as the resize; the measure/probe policy — batched natural-width reveal, no width cache, correct across the ≤240px compact breakpoint —, the two-pass ⋮ budgeting, the collapse order and both quick menus live in the `titlebar-overflow.js` controller), quick menus (the Focus Mode ⋮ and the titlebar ⋮ are both owned by that controller: item availability is decided once by `isQuickMenuActionAvailable` — docked no-ops: Resize/Pin on Top/Show All Notes; focus-mode-hidden panels: Settings/Show All Notes — AND, for the ⋮ overflow, the button was collapsed; dividers hide when a neighboring item group went empty; re-derived at menu open, on every overflow re-measure and on dock changes via `renderMenus()`; item clicks go through ONE shared `forwardItemClick`), dock-split wiring (pointer capture, rAF coalescing and the `--dock-editor-ratio` write; the ratio math lives in `dock-split.js`), save indicator, metadata, debounce scheduling, `flushPendingSave()`, Tiptap adapter calls, table context menu integration.
 
-Settings: `createSettingsController` owns panel control wiring (transparency, dock width/side, fonts, typewriter, screen-capture hide, data folder open, image cleanup), `applyToUi` / `update` / `loadDataLocation`. App injects IPC and dock apply so live behaviour stays the same.
+Settings: `createSettingsController` owns panel control wiring (transparency, dock width/side, fonts, typewriter, screen-capture hide, data folder open, image cleanup), `applyToUi` / `update` / `loadDataLocation`. App injects IPC and dock apply so live behaviour stays the same. The Note-recovery list is NOT part of the settings controller: `corruptedListController` (renderer/corrupted-list.js) owns those rows; app.js still reloads it on init, when the Settings panel opens and when load notes reports newly corrupted files.
 
 Peek reveal (icon style): `handlePeekStateChange` (app.js) defers the expand reveal by the same `TIMING.PEEK_ANIMATION_MS` the main glide runs on — `#app` keeps `.peek-collapsed` for one glide, then marks `.peek-reveal` and swaps the UI in at the settle — so the note UI is never squeezed into the growing window and re-laid-out per frame. Docked expands and missing/zero-constant fallbacks flip immediately.
 
-Tags: `createTagsController` owns filter dropdown, bottom-bar selector, mini-display, sanitisation (max 3, `[a-z0-9_-]`), and toggle/create mutations. Persistence injects `markDirtyAndFlush` so tag changes join the same pending-save path as body/title (no direct `saveNoteToFile` side path).
+Tags: `createTagsController` owns filter dropdown, bottom-bar selector, mini-display, sanitisation (max = `CONSTANTS.MAX_TAGS_PER_NOTE`, `[a-z0-9_-]`), and toggle/create mutations. `note.tags` on the note object is the single source of truth — the filter, the selector and the saved file all read it; there is no parallel `noteTags` map. Both dropdowns use one delegated click listener each (`data-tag-action`/`data-tag`, bound once). Persistence injects `markDirtyAndFlush` so tag changes join the same pending-save path as body/title (no direct `saveNoteToFile` side path).
 
-Lists: notes/trash row DOM and delegated `data-note-action` / `data-trash-action` wiring live in the list controllers. Filter rules stay only in `notes-list.js` (`filterNotesForList`). App injects save/delete/restore/preview handlers so ticket 01 behaviour is unchanged.
+Lists: notes/trash/corrupted row DOM and delegated `data-note-action` / `data-trash-action` / `data-corrupted-action` wiring live in the list controllers. Filter rules stay only in `notes-list.js` (`filterNotesForList`). App injects save/delete/restore/preview handlers so ticket 01 behaviour is unchanged.
 
 ---
 
@@ -188,7 +191,7 @@ Note/maintenance handlers use `registerIpcHandlers`; some window/settings/dock h
 ## Constants and Settings
 
 **Runtime source of truth:** `src/constants.js` (`CONSTANTS`, `SETTINGS_LIMITS`, `normalizeSettings`).  
-`src/config.template.js` is a human-readable mirror only—it is **not** imported by the app.
+`src/config.template.js` is **not loaded** and is not a config twin—do not edit limits/timing there. The doc map (which doc is for whom) lives once in `AGENTS.md` → "Source of Truth".
 
 Default settings:
 
@@ -215,6 +218,7 @@ Limits: transparency 0–100; dock width 200–900; font sizes 10–32; floating
 Other important constants:
 
 - `MAX_NOTE_TITLE_LENGTH`: 120  
+- `TITLE_COUNTER_WARNING_RATIO`: 0.8  
 - `MAX_TAGS_PER_NOTE`: 3  
 - `MAX_IMAGE_BYTES`: 10 MB  
 - `TRASH_RETENTION_DAYS`: 35  
@@ -229,7 +233,7 @@ Other important constants:
 - `PEEK_ANIMATION_TICK_MS`: 16 (glide tick interval)
 - `PEEK_POINTER_POLL_MS`: 60 (main-process OS-cursor poll for peek hover — over the icon drag region the poll is the ONLY hover feed, so its interval is the hover latency; 120ms read as "nothing happens")
 
-Settings file: `<userData>/settings.json` via `settings-store.js` (`.tmp` + rename). Updates serialized by `enqueueSettingsUpdate`.
+Settings file: `<userData>/settings.json` via `settings-store.js` (`.tmp` + rename). Updates serialized by `enqueueSettingsUpdate`; the apply/rollback pipeline lives in `settings-apply.js` (`createSettingsApplier`), invoked by the thin `UPDATE_SETTINGS` handler in `main.js`. Queues stay in `main.js`; the dock reposition is enqueued through the existing dock queue (settings → dock nesting direction only).
 
 ---
 
@@ -246,7 +250,7 @@ Created in `main.js` / `ensureDirectories()`:
 | `IMAGES_DIR` | `…/notes/images` |
 | `SETTINGS_FILE` | `<userData>/settings.json` |
 
-`migrateImagesFolder()` moves legacy `<userData>/images` → `notes/images` when needed.
+`imageService.migrateLegacyImages()` (owned by `image-service.js`) moves legacy `<userData>/images` → `notes/images` once at startup when needed.
 
 ---
 
@@ -283,7 +287,7 @@ Owned by `src/main/note-format.js`.
 | `restoreNote` | Move Trash → active (unique name) |
 | `loadTrash` | Parse trash; `deletedAt` from mtime |
 | `permanentDelete` | Unlink trash file by id |
-| `emptyTrash` | Unlink all trash `.html` (no renderer button yet) |
+| `emptyTrash` | Unlink all trash `.html` (Trash panel header button) |
 | `loadCorrupted` / `restoreCorrupted` | List / recovery parse + new active note + delete source (UI: Settings → Note recovery) |
 
 ---
@@ -414,7 +418,7 @@ Copies **active note `.html` only** (top-level under `notes/`) — not Trash, Co
 
 ## Trash and Corrupted
 
-**Trash:** soft-delete moves; restore moves back; permanent delete unlinks; empty-all exists in main only. Renderer prunes items older than 35 days via permanent delete. UI: restore, per-item permanent delete, trash preview — no Empty Trash button.
+**Trash:** soft-delete moves; restore moves back; permanent delete unlinks; Empty Trash unlinks every trash `.html` (Trash panel header button: confirm → flush pending saves → `emptyTrash` IPC → info/error toast). Renderer prunes items older than 35 days via permanent delete. UI: restore, per-item permanent delete, Empty Trash, trash preview.
 
 **Corrupted:** unparsable active files moved during `loadNotes` (boot toast points to recovery). UI: **Settings → Note recovery** — list with per-item Restore; restore parses the file, writes a fresh active note with a new id, and deletes the corrupted source.
 
@@ -424,7 +428,7 @@ Copies **active note `.html` only** (top-level under `notes/`) — not Trash, Co
 
 Serialized via `enqueueDockOperation`. Implementation: `dock-service.js`.
 
-Dock state: `isDocked`, `dockSide`, `dockWidth`, `floatingAlwaysOnTop`, `captureProtectionEnabled`.
+Dock state (runtime flags only): `isDocked`, `captureProtectionEnabled`. The settings-derived values (`dockSide`, `dockWidth`, `floatingAlwaysOnTop`) are **not** stored on the bag — `composePublicDockState()` in `main.js` mirrors them from live settings at the three IPC boundaries (`GET_SIDEBAR_MODE`, `TOGGLE_SIDEBAR_MODE`, `UPDATE_SETTINGS`), so settings stay the single source of truth.
 
 Dock path: `toggleSidebarMode` → clamp width → `appbar.ps1` register → parse `Success|x|y|width|height` → apply bounds, `screen-saver` always-on-top, disable resize, capture protection.
 
@@ -456,9 +460,9 @@ Reapplied after window create, settings update, dock, undock, dock-failure clean
 
 ## Renderer UI Architecture
 
-Important `state` fields: `notes`, `currentNoteId`, `noteTags`, `searchQuery`, `selectedTag`, `pendingSaveNoteId`, dock flags, `settings`, dock split, trash preview, focus mode, `richEditor`, etc. Tag UI is driven by `tagsController` (`src/renderer/tags.js`); sidebar/trash lists by `notesListController` / `trashListController`; timer/queue live only in `save-controller.js`.
+Important `state` fields: `notes`, `currentNoteId`, `searchQuery`, `selectedTag`, `pendingSaveNoteId`, dock flags, `settings`, dock split, trash preview, focus mode, `richEditor`, etc. Tag UI is driven by `tagsController` (`src/renderer/tags.js`); sidebar/trash lists by `notesListController` / `trashListController`; timer/queue live only in `save-controller.js`.
 
-Dynamic lists use delegated actions: `data-note-action`, `data-trash-action`, `data-corrupted-action` (wired inside the list modules and `settings-helpers.js`).
+Dynamic lists use delegated actions: `data-note-action`, `data-trash-action`, `data-corrupted-action` (each wired inside its own list module — `notes-list.js`, `trash-list.js`, `corrupted-list.js`).
 
 Keyboard: `resolveKeyboardIntent` / `resolveEscapeAction` (see README shortcut table). Escape priority order is defined in `keyboard-shortcuts.js` (the Focus Mode quick menu closes before Focus Mode itself). The document keydown handler skips keys another handler already consumed (`event.defaultPrevented`) — that keeps Tiptap's Mod+B/I/U from double-toggling — except **Escape**: ProseMirror's key capture preventDefaults Esc/Enter unconditionally (`captureKeyDown`) without consuming them semantically, so Escape must run the app's priority chain even when the editor is focused; otherwise the table context menu could never be dismissed with Esc.
 
@@ -480,14 +484,14 @@ Load order in HTML:
 
 | File | Responsibility |
 |------|----------------|
-| `tokens.css` | CSS custom properties |
+| `tokens.css` | CSS custom properties: accent/danger families (`--danger-rgb` for alpha tints), `--font-family`, `--scroll-*` thin-scrollbar recipe, stacking scale (`--z-popup` / `--z-toast` / `--z-tooltip`) |
 | `shell.css` | Reset, shell, focus border, drag regions, dock shell |
 | `layout.css` | Titlebar, main layout, panels (settings, trash), focus mode, peek strip |
 | `editor.css` | Editor / ProseMirror / lists / tables |
 | `chrome.css` | Status/bottom bars, popups, notification toast, help panel, controls |
 | `responsive.css` | Narrow/docked and a11y overrides |
 
-Shared values → `tokens.css`. Window chrome → `shell.css`.
+Shared values → `tokens.css`. Window chrome → `shell.css`. Scrollable strips opt into the one thin-scrollbar recipe with `scroll-thin` (shell.css); the Tiptap-generated table wrapper joins the same rules via grouped selectors because it cannot carry the class.
 
 ---
 
@@ -497,13 +501,13 @@ Suite under `test/` (run with `npm test`):
 
 | Area | Files (representative) |
 |------|------------------------|
-| Architecture / assets / IPC | `architecture.test.js`, `ipc-contract.test.js` |
+| Architecture / assets / IPC | `architecture.test.js`, `ipc-contract.test.js` (full wiring matrix: every channel registered in main + exposed on the bridge) |
 | AppBar / dock | `appbar-args`, `appbar-protocol`, `dock-layout`, `dock-service` |
 | Notes | `note-format`, `note-repository`, `file-utils` |
 | Images / URL | `image-path-policy`, `url-policy` |
 | Settings / services | `settings`, `settings-helpers`, `services` (backup/settings/image integration-style) |
-| Editor pure | `markdown-shortcuts`, `spreadsheet-paste`, `editor-table-paste`, `typewriter-scroll` |
-| Renderer pure | `keyboard-shortcuts`, `reset-size`, `save-controller`, `notes-list`, `trash-list`, `tags`, `renderer-utils` |
+| Editor pure | `markdown-shortcuts`, `spreadsheet-paste`, `excel-table-html`, `editor-table-paste`, `typewriter-scroll` |
+| Renderer pure | `keyboard-shortcuts`, `reset-size`, `save-controller`, `notes-list`, `trash-list`, `corrupted-list`, `tags`, `renderer-utils` |
 | Geometry / queue / close | `window-bounds`, `serial-queue`, `safe-close` |
 
 E2E: `tests/e2e/*.spec.js` (Playwright drives the real Electron app; isolated per-test user-data folder; helpers in `tests/helpers/`). Specs: boot, editor, editor-elements, editor-lists, editor-divider, close-integrity, notes, panels, trash, window-controls, focus-mode, peek-mode, dock-resize. The dock specs drive the real Windows AppBar and must poll for settled geometry — a one-shot bounds read right after a dock toggle can still see the pre-dock size. Every dock test ends undocked; app exit releases the AppBar. Collapsed titlebar buttons must be driven through the ⋮ overflow menu (`AppSession.toggleSettingsPanel()` tries the direct button, then falls back) — at the default 360px floating width the settings button starts collapsed, so clicking it directly is machine- and state-dependent. Visual checks: `node scripts/screenshot-settings.js` (`npm run shots:settings`) launches the app the same isolated way and saves Settings-popup interaction shots (open, hover, focus, toggle, docking select, compact) to `%TEMP%\quick-notes-settings-shots\` for pixel review — it is not part of `npm test`.
@@ -538,4 +542,4 @@ Manual checks still needed for UX, multi-monitor dock, and screen-share.
 - Capture protection is platform/pipeline dependent.
 - Backups cover active note HTML only.
 - Hard failures and external file interference can still lose data.
-- Empty trash exists in main/preload only — no Empty Trash button (per-note permanent delete plus 35-day pruning cover the gap). Corrupted recovery has UI: Settings → Note recovery.
+- Trash has full UI: restore, per-item permanent delete, and an Empty Trash header button (confirm → flushPendingSave → `emptyTrash` IPC). Corrupted recovery has UI: Settings → Note recovery.

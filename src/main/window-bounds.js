@@ -54,8 +54,8 @@ function computeResizeBounds({
     currentBounds = null,
     constants,
 }) {
-    const minWidth = constants.MIN_FLOATING_WIDTH || 240;
-    const minHeight = constants.MIN_FLOATING_HEIGHT || 320;
+    const minWidth = constants.MIN_FLOATING_WIDTH;
+    const minHeight = constants.MIN_FLOATING_HEIGHT;
     const targetW = Math.max(Math.min(Math.round(width), workArea.width), minWidth);
     const targetH = Math.max(Math.min(Math.round(height), workArea.height), minHeight);
 

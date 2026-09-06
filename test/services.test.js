@@ -96,6 +96,127 @@ test('image service rejects saves above maxImageBytes', async t => {
     assert.equal((await fs.readdir(imagesDir)).length, 1);
 });
 
+test('image cleanup counts only images that were actually deleted', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-cleanup-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const imagesDir = path.join(root, 'images');
+    await fs.mkdir(imagesDir, { recursive: true });
+    await fs.writeFile(path.join(imagesDir, 'bad.png'), 'png');
+    await fs.writeFile(path.join(imagesDir, 'good.png'), 'png');
+
+    const exists = async filePath => fs.access(filePath).then(() => true, () => false);
+    const service = createImageService({
+        imagesDir,
+        contentDirs: [],
+        openPath: async () => '',
+        unlinkFile: async filePath => {
+            if (path.basename(filePath) === 'bad.png') {
+                throw new Error('simulated unlink failure');
+            }
+            await fs.unlink(filePath);
+        },
+    });
+
+    const result = await service.cleanup();
+    assert.equal(result.success, true);
+    assert.equal(result.total, 2);
+    // The failed unlink is logged, never counted as removed.
+    assert.equal(result.deleted, 1);
+    assert.equal(await exists(path.join(imagesDir, 'bad.png')), true);
+    assert.equal(await exists(path.join(imagesDir, 'good.png')), false);
+});
+
+test('legacy image migration is a no-op when the old folder is missing', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-migrate-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const imagesDir = path.join(root, 'images');
+    const legacyDir = path.join(root, 'old-images');
+
+    const service = createImageService({
+        imagesDir,
+        legacyImagesDir: legacyDir,
+        contentDirs: [],
+        openPath: async () => '',
+    });
+
+    // Must not throw and must not create either folder.
+    await service.migrateLegacyImages();
+    assert.equal(await existsPath(imagesDir), false);
+    assert.equal(await existsPath(legacyDir), false);
+});
+
+test('legacy image migration skips when the new folder already has images', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-migrate-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const imagesDir = path.join(root, 'images');
+    const legacyDir = path.join(root, 'old-images');
+    await fs.mkdir(imagesDir, { recursive: true });
+    await fs.mkdir(legacyDir, { recursive: true });
+    await fs.writeFile(path.join(imagesDir, 'new.png'), 'new');
+    await fs.writeFile(path.join(legacyDir, 'old.png'), 'old');
+
+    const service = createImageService({
+        imagesDir,
+        legacyImagesDir: legacyDir,
+        contentDirs: [],
+        openPath: async () => '',
+    });
+
+    await service.migrateLegacyImages();
+    // Conflict guard: nothing moved, the old folder stays untouched.
+    assert.equal(await fs.readFile(path.join(imagesDir, 'new.png'), 'utf8'), 'new');
+    assert.equal(await existsPath(path.join(imagesDir, 'old.png')), false);
+    assert.equal(await fs.readFile(path.join(legacyDir, 'old.png'), 'utf8'), 'old');
+});
+
+test('legacy image migration moves files and removes the old folder', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-migrate-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const imagesDir = path.join(root, 'images');
+    const legacyDir = path.join(root, 'old-images');
+    await fs.mkdir(imagesDir, { recursive: true });
+    await fs.mkdir(path.join(legacyDir, 'subdir'), { recursive: true });
+    await fs.writeFile(path.join(legacyDir, 'a.png'), 'image-a-bytes');
+    await fs.writeFile(path.join(legacyDir, 'b.png'), 'image-b-bytes');
+
+    const service = createImageService({
+        imagesDir,
+        legacyImagesDir: legacyDir,
+        contentDirs: [],
+        openPath: async () => '',
+    });
+
+    await service.migrateLegacyImages();
+    // Both files moved with their bytes intact; directories are skipped and
+    // the old folder (including the skipped subdir) is cleaned up.
+    assert.equal(await fs.readFile(path.join(imagesDir, 'a.png'), 'utf8'), 'image-a-bytes');
+    assert.equal(await fs.readFile(path.join(imagesDir, 'b.png'), 'utf8'), 'image-b-bytes');
+    assert.equal(await existsPath(legacyDir), false);
+});
+
+test('legacy image migration removes an empty old folder', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-migrate-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const imagesDir = path.join(root, 'images');
+    const legacyDir = path.join(root, 'old-images');
+    await fs.mkdir(imagesDir, { recursive: true });
+    await fs.mkdir(legacyDir, { recursive: true });
+
+    const service = createImageService({
+        imagesDir,
+        legacyImagesDir: legacyDir,
+        contentDirs: [],
+        openPath: async () => '',
+    });
+
+    await service.migrateLegacyImages();
+    assert.equal(await existsPath(legacyDir), false);
+});
+
+async function existsPath(filePath) {
+    return fs.access(filePath).then(() => true, () => false);
+}
+
 test('backup service reports latest complete status', async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-backup-status-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));

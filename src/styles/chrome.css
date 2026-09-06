@@ -28,9 +28,9 @@
 }
 
 .save-dot.unsaved {
-    background: #ef4444;
+    background: var(--danger);
     /* Red - unsaved changes */
-    box-shadow: 0 0 6px #ef4444;
+    box-shadow: 0 0 6px var(--danger);
 }
 
 .save-dot.saving {
@@ -66,7 +66,7 @@
     font-size: 13px;
     line-height: 1.45;
     word-wrap: break-word;
-    z-index: 10001; /* above all popups */
+    z-index: var(--z-toast); /* above all popups */
     /* Actual duration is set inline from CONSTANTS.TIMING.NOTIFICATION_FADE_MS */
     animation: notification-slide-in 300ms ease;
 }
@@ -157,29 +157,6 @@
     overflow-y: hidden;
 }
 
-/* Pill scrollbar for bottom bar in floating mode */
-.bottom-bar::-webkit-scrollbar {
-    height: 4px;
-}
-
-.bottom-bar::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.bottom-bar::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-}
-
-.bottom-bar::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
-}
-
-.bottom-bar::-webkit-scrollbar-thumb:active {
-    background: rgba(255, 255, 255, 0.6);
-}
-
 .bottom-bar-left {
     display: flex;
     gap: 2px;
@@ -223,6 +200,13 @@
     color: var(--text-heading);
 }
 
+/* Disabled prev/next (no note in that direction): CSS-only state — the
+   orchestrator only sets the disabled attribute, never inline opacity. */
+.bottom-bar-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
 .bottom-bar-btn.active {
     color: var(--accent);
     background: var(--bg-active);
@@ -262,7 +246,7 @@
     display: flex;
     gap: 4px;
     box-shadow: var(--shadow-popup);
-    z-index: 9999;
+    z-index: var(--z-popup);
     /* Size and position set dynamically via JS */
 }
 
@@ -516,6 +500,11 @@
     border-bottom-color: var(--danger);
 }
 
+/* Save failure shows the same danger edge (a class — never an inline colour) */
+.note-title-wrapper.save-error {
+    border-bottom-color: var(--danger);
+}
+
 .note-title-input {
     width: 100%;
     background: transparent;
@@ -631,7 +620,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    z-index: 9999;
+    z-index: var(--z-popup);
     /* Size and position set dynamically via JS */
 }
 
@@ -651,7 +640,7 @@
 }
 
 .tag-count.at-limit {
-    color: #ef4444;
+    color: var(--danger);
 }
 
 .tag-selector-list {
@@ -661,25 +650,6 @@
     flex: 1;
     min-height: 30px;
     scrollbar-width: thin;
-}
-
-/* Pill scrollbar for tag selector list */
-.tag-selector-list::-webkit-scrollbar {
-    width: 4px;
-}
-
-.tag-selector-list::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.tag-selector-list::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-}
-
-.tag-selector-list::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
 }
 
 .tag-selector-item {
@@ -698,7 +668,7 @@
 }
 
 .tag-selector-item.selected {
-    background: rgba(99, 102, 241, 0.15);
+    background: var(--accent-soft);
 }
 
 .tag-selector-item .checkmark {
@@ -813,34 +783,11 @@
     pointer-events: none;
 }
 
-/* Pill scrollbar for help panel */
-.help-panel::-webkit-scrollbar {
-    width: 5px;
-}
-
-.help-panel::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.help-panel::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-}
-
-.help-panel::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
-}
-
 .help-panel.visible {
     display: flex;
     opacity: 1;
     transform: translateY(0);
     pointer-events: auto;
-}
-
-.help-panel.visible {
-    display: flex;
 }
 
 .help-panel-header {
@@ -925,7 +872,7 @@
    ======================================== */
 .app-tooltip {
     position: fixed;
-    z-index: 10002; /* above every popup, including the notification toasts */
+    z-index: var(--z-tooltip); /* above every popup (--z-popup) and the notification toasts */
     display: flex;
     align-items: center;
     gap: 6px;

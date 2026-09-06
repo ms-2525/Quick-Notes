@@ -20,11 +20,22 @@ const {
 } = require('./renderer/utils.js');
 const { resolveKeyboardIntent } = require('./renderer/keyboard-shortcuts.js');
 const { fitTitleInput, resetTitleFit } = require('./renderer/title-fit.js');
-const { computeTitlebarOverflow } = require('./renderer/titlebar-overflow.js');
+const { createTitlebarOverflowController } = require('./renderer/titlebar-overflow.js');
+const { ratioFromPointer, clampDockRatio } = require('./renderer/dock-split.js');
 const { computeAnchoredPopupPosition } = require('./renderer/popup-position.js');
 const { createSaveController } = require('./renderer/save-controller.js');
-const { createNotesListController } = require('./renderer/notes-list.js');
+const {
+    createNotesListController,
+    stripHtmlToText,
+} = require('./renderer/notes-list.js');
+// One owner for empty-note HTML + title sanitize/counter rules:
+const {
+    normalizeEmptyHtml,
+    sanitizeNoteTitle,
+    titleCounterState,
+} = require('./renderer/note-text.js');
 const { createTrashListController } = require('./renderer/trash-list.js');
+const { createCorruptedListController } = require('./renderer/corrupted-list.js');
 const { createSettingsController } = require('./renderer/settings-helpers.js');
 const { createTagsController } = require('./renderer/tags.js');
 const { resolveResetSizePress } = require('./renderer/reset-size.js');
@@ -36,6 +47,7 @@ const DEFAULT_SETTINGS = { ...CONSTANTS.DEFAULT_SETTINGS };
 const SAVE_DEBOUNCE_MS = CONSTANTS.TIMING.SAVE_DEBOUNCE_MS;
 const RELATIVE_TIME_REFRESH_MS = CONSTANTS.TIMING.RELATIVE_TIME_REFRESH_MS;
 const NOTE_TITLE_MAX_LENGTH = CONSTANTS.MAX_NOTE_TITLE_LENGTH;
+const TITLE_COUNTER_WARNING_RATIO = CONSTANTS.TITLE_COUNTER_WARNING_RATIO;
 const TRASH_RETENTION_MS = CONSTANTS.TRASH_RETENTION_MS;
 
 // ========================================
@@ -58,10 +70,12 @@ function updateSaveIndicator(saveState) {
         tooltipText = 'All changes saved';
     }
     
-    // Update tooltip on both the dot and the container for better coverage
-    dom.saveDot.title = tooltipText;
+    // The SHARED tooltip owns this hint: data-tooltip feeds
+    // createTooltipController (the dot itself is pointer-events:none, so the
+    // container is the hover target). Never a native title here.
+    dom.saveDot.dataset.tooltip = tooltipText;
     if (dom.saveIndicator) {
-        dom.saveIndicator.title = tooltipText;
+        dom.saveIndicator.dataset.tooltip = tooltipText;
     }
 }
 
@@ -89,7 +103,7 @@ async function pruneTrashFiles() {
             }
         }
     } catch (error) {
-        console.error('Failed to prune trash:', error);
+        reportActionFailure('Could not clean old items from the Trash.', error);
     }
 }
 
@@ -137,6 +151,7 @@ const dom = {
     trashPanel: document.getElementById('trash-panel'),
     trashList: document.getElementById('trash-list'),
     closeTrashBtn: document.getElementById('close-trash-btn'),
+    emptyTrashBtn: document.getElementById('empty-trash-btn'),
     editor: document.getElementById('editor'),
     tableContextMenu: document.getElementById('table-context-menu'),
     dockSplitter: document.getElementById('dock-splitter'),
@@ -240,7 +255,6 @@ const tooltipController = createTooltipController({
 const state = {
     notes: [],
     currentNoteId: null,
-    noteTags: {},  // Map of noteId -> array of tags (max 3 per note)
     searchQuery: '',
     selectedTag: null,  // For tag filtering
     isDocked: false,
@@ -258,7 +272,6 @@ const state = {
     isNotesCollapsed: false,
     isTrashPreviewing: false,
     trashPreviewNoteId: null,
-    lastActiveNoteId: null,
     // Single source of truth for dirty notes; timer/queue live in saveController only.
     pendingSaveNoteId: null,
     relativeTimeRefreshTimer: null,
@@ -298,10 +311,6 @@ const tagsController = createTagsController({
         newTagInput: dom.newTagInput,
         addNewTagBtn: dom.addNewTagBtn,
     }),
-    getNoteTags: () => state.noteTags,
-    setNoteTagList: (noteId, tags) => {
-        state.noteTags[noteId] = tags;
-    },
     getSelectedTag: () => state.selectedTag,
     setSelectedTag: tag => {
         state.selectedTag = tag;
@@ -348,7 +357,31 @@ const trashListController = createTrashListController({
     onRestore: (noteId, event) => restoreNote(noteId, event),
     onPermanentDelete: (noteId, event) => permanentlyDeleteNote(noteId, event),
     onPreview: noteId => showTrashPreview(noteId),
-    onLoadError: error => console.error('Failed to load trash:', error),
+    onLoadError: error => reportActionFailure('Could not load the Trash.', error),
+});
+
+/** Settings → Note recovery: trash-style list for corrupted note files.
+ *  Owns the row DOM, the empty state and the delegated restore — the
+ *  settings controller stays settings (appearance, dock, fonts, backup). */
+const corruptedListController = createCorruptedListController({
+    getListEl: () => dom.corruptedList,
+    loadCorruptedNotes: () => callApi('loadCorrupted'),
+    hasLoadCorrupted: () => hasApiMethod('loadCorrupted'),
+    restoreCorruptedNote: filename => callApi('restoreCorrupted', filename),
+    onRestored: async () => {
+        await loadNotesFromMain({ skipCorruptedToast: true });
+        renderNotesList();
+        selectInitialNote();
+        showNotification('Note restored from Corrupted folder.', 'info');
+    },
+    onRestoreError: error => {
+        console.error('Failed to restore corrupted note:', error);
+        showNotification(
+            error?.message || 'Could not restore that note.',
+            'error'
+        );
+    },
+    onLoadError: error => console.error('Failed to load corrupted notes:', error),
 });
 
 /** Settings panel bindings + live apply (transparency, dock, fonts, cleanup, etc.). */
@@ -378,7 +411,6 @@ const settingsController = createSettingsController({
         cleanupResult: dom.cleanupResult,
         dataLocationPath: dom.dataLocationPath,
         backupStatus: dom.backupStatus,
-        corruptedList: dom.corruptedList,
         editor: dom.editor,
         noteTitleInput: dom.noteTitleInput,
         fontSizeDisplay: dom.fontSizeDisplay,
@@ -410,15 +442,6 @@ const settingsController = createSettingsController({
     hasGetDataPath: () => hasApiMethod('getDataPath'),
     getBackupStatus: () => callApi('getBackupStatus'),
     hasGetBackupStatus: () => hasApiMethod('getBackupStatus'),
-    loadCorruptedNotes: () => callApi('loadCorrupted'),
-    hasLoadCorrupted: () => hasApiMethod('loadCorrupted'),
-    restoreCorruptedNote: filename => callApi('restoreCorrupted', filename),
-    onCorruptedRestored: async () => {
-        await loadNotesFromMain({ skipCorruptedToast: true });
-        renderNotesList();
-        selectInitialNote();
-        showNotification('Note restored from Corrupted folder.', 'info');
-    },
     onUpdateError: error => {
         console.error('Failed to update settings via main process:', error);
         showNotification(
@@ -430,126 +453,28 @@ const settingsController = createSettingsController({
     onCleanupError: error => console.error('Failed to cleanup images:', error),
     onLoadDataPathError: error => console.error('Failed to load data path:', error),
     onLoadBackupStatusError: error => console.error('Failed to load backup status:', error),
-    onLoadCorruptedError: error => console.error('Failed to load corrupted notes:', error),
-    onRestoreCorruptedError: error => {
-        console.error('Failed to restore corrupted note:', error);
-        showNotification(
-            error?.message || 'Could not restore that note.',
-            'error'
-        );
-    },
 });
 
 // ========================================
-// FOCUS MODE QUICK MENU
-// The real titlebar is hidden in Focus Mode, so a small ⋮ button in the
-// title row opens this popup instead. Items forward clicks to the original
-// (hidden) titlebar buttons — one implementation of every action.
+// QUICK MENUS + TITLEBAR OVERFLOW (controller)
+// Both quick menus (Focus Mode ⋮ + the titlebar ⋮ overflow), the titlebar
+// measure/probe policy and the shared click forwarding live in
+// src/renderer/titlebar-overflow.js (createTitlebarOverflowController) —
+// one availability brain for both menus. app.js keeps only the wiring:
+// ResizeObserver attachment, event binding and mode re-derives.
 // ========================================
-function setFocusMenuVisible(visible) {
-    if (!dom.focusMenuPopup) return;
-    // Re-derive item visibility from the current mode before showing, so a
-    // dock/focus change since the last open can never leave stale entries.
-    if (visible) renderQuickMenuItems(dom.focusMenuPopup);
-    dom.focusMenuPopup.hidden = !visible;
-    // A tooltip parked on a now-hidden item must never outlive its menu.
-    if (!visible) tooltipController.hide();
-    if (visible) syncFocusMenuState();
-}
-
-function isFocusMenuVisible() {
-    return Boolean(dom.focusMenuPopup && !dom.focusMenuPopup.hidden);
-}
-
-/** Reflect each toggle's current on/off state as a dot in the quick menu. */
-/**
- * Reflect each toggle's current on/off state as a dot in a quick menu.
- * Both quick menus (Focus Mode + titlebar ⋮) mirror the real buttons via
- * `data-toggle-target`, so their dots stay in sync with one implementation.
- */
-function syncFocusMenuState(root = dom.focusMenuPopup) {
-    if (!root) return;
-    root.querySelectorAll('[data-toggle-target]').forEach((item) => {
-        const target = document.querySelector(item.dataset.toggleTarget);
-        item.classList.toggle('is-on', Boolean(target?.classList.contains('active')));
-    });
-}
-
-// --- Quick-menu item availability -------------------------------------------
-// Both quick menus (Focus Mode ⋮ + titlebar ⋮) forward clicks to the real
-// titlebar buttons. An item must only be offered when its action can still
-// show something in the CURRENT mode — otherwise the click "works" invisibly:
-// Settings opened a panel Focus Mode hides, Show All Notes hid the editor
-// along with the notes panel (a blank window), and while docked Resize
-// Window / Pin on Top / Show All Notes are silent no-ops.
-
-/**
- * Actions that are silent no-ops while docked: the AppBar owns the window
- * geometry and z-order there, and the notes list is always visible.
- * (Their real handlers early-return on `state.isDocked`.)
- */
-const DOCKED_NOOP_ACTION_IDS = new Set([
-    'reset-size-btn-titlebar',
-    'floating-top-toggle-btn',
-    'notes-view-btn',
-]);
-
-/**
- * Actions whose destination panels Focus Mode hides by design
- * (`.app.focus-mode .settings-panel` / `.notes-panel` are display:none
- * in layout.css). Reached via the titlebar ⋮ menu's mirrored items.
- */
-const FOCUS_MODE_UNREACHABLE_ACTION_IDS = new Set([
-    'settings-btn',
-    'notes-view-btn',
-]);
-
-/** Can the mirrored action actually show something right now? */
-function isQuickMenuActionAvailable(button) {
-    if (!button) return false;
-    if (state.isDocked && DOCKED_NOOP_ACTION_IDS.has(button.id)) return false;
-    if (state.isFocusMode && FOCUS_MODE_UNREACHABLE_ACTION_IDS.has(button.id)) return false;
-    return true;
-}
-
-/**
- * Sync one quick menu's items with reality. A forwarded item stays visible
- * only when the action is available in the current mode AND — for the
- * titlebar ⋮ overflow menu only (`collapsedIds` given) — its button was
- * actually collapsed into the menu. A divider survives only while the item
- * groups on BOTH of its sides kept a visible item, so whole groups
- * disappearing never leave a dangling separator.
- */
-function renderQuickMenuItems(root, collapsedIds = null) {
-    if (!root) return;
-    const collapsed = collapsedIds ? new Set(collapsedIds) : null;
-    root.querySelectorAll('[data-forward-target]').forEach((item) => {
-        const targetId = (item.dataset.forwardTarget || '').slice(1);
-        const collapsedAway = collapsed !== null && !collapsed.has(targetId);
-        item.hidden = collapsedAway || !isQuickMenuActionAvailable(document.getElementById(targetId));
-    });
-
-    // Split the popup into sections at the dividers, then keep a divider
-    // only when both of its neighboring sections still show an item.
-    const sections = [[]];
-    for (const child of root.children) {
-        if (child.classList.contains('focus-menu-divider')) {
-            sections.push([]);
-        } else {
-            sections[sections.length - 1].push(child);
-        }
-    }
-    const sectionHasVisibleItem = sections.map((section) =>
-        section.some((el) => el.matches('[data-forward-target]') && !el.hidden));
-    let dividerIndex = 0;
-    for (const child of root.children) {
-        if (!child.classList.contains('focus-menu-divider')) continue;
-        const before = sectionHasVisibleItem[dividerIndex] ?? false;
-        const after = sectionHasVisibleItem[dividerIndex + 1] ?? false;
-        child.hidden = !(before && after);
-        dividerIndex += 1;
-    }
-}
+const titlebarOverflowController = createTitlebarOverflowController({
+    getDom: () => ({
+        app: dom.app,
+        titlebar: dom.titlebar,
+        overflowBtn: dom.titlebarOverflowBtn,
+        overflowPopup: dom.titlebarOverflowPopup,
+        focusMenuPopup: dom.focusMenuPopup,
+    }),
+    isDocked: () => state.isDocked,
+    isFocusMode: () => state.isFocusMode,
+    hideTooltip: () => tooltipController.hide(),
+});
 
 /** Land the editor viewport at the end of the document — used when the notes
  *  view closes or a note is picked, so long running notes open at the end. */
@@ -593,204 +518,19 @@ function scheduleTitleFit() {
 }
 
 /* ============================================================
-   TITLEBAR OVERFLOW (⋮) — buttons keep their default size
+   TITLEBAR OVERFLOW (⋮) — wiring only
+   The collapse order, the measure/probe policy, the two-pass ⋮ budgeting
+   and both quick menus live in createTitlebarOverflowController
+   (src/renderer/titlebar-overflow.js).
    ============================================================ */
 
-/** Right-most buttons collapse first (order mirrors the titlebar layout). */
-const TITLEBAR_COLLAPSE_ORDER = [
-    'reset-size-btn-titlebar',
-    'settings-btn',
-    'peek-toggle-btn',
-    'focus-toggle-btn',
-    'typewriter-toggle-btn',
-    'floating-top-toggle-btn',
-    'notes-view-btn',
-    'sidebar-toggle-btn',
-];
 
-let titlebarOverflowFrame = null;
 
-/**
- * Measure the titlebar and collapse the buttons that no longer fit into the
- * ⋮ overflow menu. Runs on every window/dock resize (via ResizeObserver —
- * applied synchronously, in the same frame as the resize), focus-mode
- * enter/exit and dock enter/exit.
- */
-function updateTitlebarOverflow() {
-    const bar = dom.titlebar;
-    if (!bar || !dom.titlebarOverflowBtn || !dom.titlebarOverflowPopup) return;
 
-    // Never run inside Focus Mode: the real titlebar is display:none there,
-    // so measurements would be meaningless and classes would leak.
-    if (dom.app?.classList.contains('focus-mode')) {
-        applyTitlebarOverflow([]);
-        return;
-    }
 
-    const buttons = TITLEBAR_COLLAPSE_ORDER
-        .map(id => document.getElementById(id))
-        .filter(Boolean);
-    // The drag strip's id and class are both `titlebar-drag` (index.html).
-    // (A previous `.drag-area` selector here matched nothing, which silently
-    // dropped the strip — and its two flex-gap slots — from the fit budget.)
-    const dragStrip = document.getElementById('titlebar-drag');
-    const winControls = bar.querySelector('.win-controls');
-    const saveIndicator = document.getElementById('save-indicator');
 
-    // Buttons collapsed by THIS feature (`.is-collapsed`) and the not-yet
-    // revealed ⋮ affordance are display:none at measure time, but the budget
-    // needs their NATURAL width. Probe them in one batch: reveal → measure →
-    // restore all happen inside this single synchronous turn, so nothing is
-    // painted mid-probe (no flicker) and the widths are never stale — the
-    // ≤240px compact breakpoint resizes every button, and a width remembered
-    // from the other regime would under-reserve the row on the way back up
-    // and let the window controls clip before the next measure reacts.
-    const revealedButtons = [];
-    buttons.forEach((el) => {
-        if (el.classList.contains('is-collapsed')) {
-            el.classList.remove('is-collapsed');
-            revealedButtons.push(el);
-        }
-    });
-    const overflowBtnWasHidden = !dom.titlebarOverflowBtn.classList.contains('is-visible');
-    if (overflowBtnWasHidden) {
-        // Inline `flex` beats the base `display: none` (no !important there;
-        // the probe is undone right after measuring).
-        dom.titlebarOverflowBtn.style.display = 'flex';
-    }
 
-    /**
-     * Outer width = border-box width + horizontal margins, measured
-     * fractionally — offsetWidth rounds to whole pixels, which under-reserves
-     * the row on fractional display scales (Windows 125% / 150%).
-     */
-    const measureItems = (elements) => elements.map((el) => {
-        const style = getComputedStyle(el);
-        // `.is-hidden` marks items hidden by OTHER features (docked mode);
-        // any other display:none element is genuinely out of the row. Own-
-        // collapsed buttons were revealed above, so they measure here.
-        if (el.classList.contains('is-hidden') || style.display === 'none') {
-            return { id: el.id, hidden: true, outerWidth: 0 };
-        }
-        const rect = el.getBoundingClientRect();
-        return {
-            id: el.id,
-            hidden: false,
-            outerWidth: rect.width
-                + (parseFloat(style.marginLeft) || 0)
-                + (parseFloat(style.marginRight) || 0),
-        };
-    });
 
-    const collapsible = measureItems(buttons);
-    const winControlsItem = winControls ? measureItems([winControls])[0] : null;
-    const overflowItem = measureItems([dom.titlebarOverflowBtn])[0];
-    const fixedItems = [
-        // The drag strip is a pure spacer whose guaranteed floor is 0 width
-        // (flex: 1, min-width: 0, no horizontal padding — see .titlebar-drag
-        // in layout.css). It never leaves the row, so it still costs its
-        // flex-gap slots; listing it at width 0 keeps those slots in the
-        // budget without reserving any strip space.
-        dragStrip ? { id: dragStrip.id, hidden: false, outerWidth: 0 } : null,
-        saveIndicator ? measureItems([saveIndicator])[0] : null,
-        overflowItem,
-        winControlsItem,
-    ].filter(Boolean);
-
-    // Undo the probe — still inside the same turn, before any paint.
-    // applyTitlebarOverflow below re-establishes the final collapsed set.
-    revealedButtons.forEach(el => el.classList.add('is-collapsed'));
-    if (overflowBtnWasHidden) dom.titlebarOverflowBtn.style.display = '';
-
-    // Decide from the FULL order on every measure: every button is budgeted
-    // at its freshly probed natural width, so the desired collapse set is
-    // re-derivable from scratch and the outcome is stable — re-running the
-    // measure never flips buttons in and out of the menu.
-    const collapseOrder = TITLEBAR_COLLAPSE_ORDER;
-
-    // Two passes over the same measured widths:
-    //  - pass 1 models the row with every button visible and the ⋮ NOT in
-    //    flow (hidden → no width, no flex-gap slot). If that row fits,
-    //    nothing needs to collapse and the ⋮ stays hidden.
-    //  - pass 2 models the row with the ⋮ revealed at its natural width, so
-    //    the decision already reserves room (width + one extra flex-gap
-    //    slot) for the affordance it is about to show. (The old pass 1 kept
-    //    the hidden ⋮ in flow at 0px, which over-reserved its gap slots.)
-    const barStyle = getComputedStyle(bar);
-    const gap = parseFloat(barStyle.columnGap || barStyle.gap || '0');
-    const available = bar.clientWidth
-        - parseFloat(barStyle.paddingLeft || '0')
-        - parseFloat(barStyle.paddingRight || '0');
-
-    const measure = overflowBtnInFlow => computeTitlebarOverflow({
-        availableWidth: available,
-        gap,
-        collapsible,
-        fixed: fixedItems.map(item => item.id === overflowItem.id
-            ? { ...item, hidden: !overflowBtnInFlow }
-            : item),
-        collapseOrder,
-    });
-
-    const collapsedIds = measure(false).length > 0 ? measure(true) : [];
-    applyTitlebarOverflow(collapsedIds);
-}
-
-/**
- * Apply a collapse decision: add `.is-collapsed` to the real buttons, show
- * their menu items in the ⋮ popup, and reveal the ⋮ button only when at
- * least one button actually collapsed.
- */
-function applyTitlebarOverflow(collapsedIds) {
-    const collapsed = new Set(collapsedIds);
-    TITLEBAR_COLLAPSE_ORDER.forEach((id) => {
-        document.getElementById(id)?.classList.toggle('is-collapsed', collapsed.has(id));
-    });
-
-    // Items mirror the collapsed buttons AND the current mode's availability
-    // (see renderQuickMenuItems) — a docked window must not offer Resize.
-    renderQuickMenuItems(dom.titlebarOverflowPopup, collapsedIds);
-
-    // The ⋮ button is the affordance for collapsed buttons: it shows whenever
-    // at least one button is collapsed, even while its popup is closed.
-    dom.titlebarOverflowBtn?.classList.toggle('is-visible', collapsed.size > 0);
-    // The popup itself only opens by click; a re-measure keeps it open only
-    // while something is still collapsed (widening past the fit budget
-    // closes it, because its items would all be hidden).
-    setTitlebarOverflowMenuVisible(collapsed.size > 0 && isTitlebarOverflowMenuVisible());
-}
-
-/**
- * Open/close the ⋮ overflow POPUP. Owns the popup's visibility and the
- * button's aria-expanded state only — the ⋮ button itself is shown by
- * applyTitlebarOverflow (it stays visible while buttons are collapsed, even
- * when this popup is closed).
- */
-function setTitlebarOverflowMenuVisible(visible) {
-    dom.titlebarOverflowBtn?.setAttribute('aria-expanded', visible ? 'true' : 'false');
-    if (dom.titlebarOverflowPopup) {
-        dom.titlebarOverflowPopup.hidden = !visible;
-        if (visible) {
-            syncFocusMenuState(dom.titlebarOverflowPopup);
-        } else {
-            // A tooltip parked on a now-hidden item must never outlive its menu.
-            tooltipController.hide();
-        }
-    }
-}
-
-const isTitlebarOverflowMenuVisible = () => Boolean(dom.titlebarOverflowPopup && !dom.titlebarOverflowPopup.hidden);
-
-/** Coalesce out-of-band re-measures (focus/dock toggles) into one per frame. */
-function scheduleTitlebarOverflowUpdate() {
-    if (titlebarOverflowFrame) {
-        cancelAnimationFrame(titlebarOverflowFrame);
-    }
-    titlebarOverflowFrame = requestAnimationFrame(() => {
-        titlebarOverflowFrame = null;
-        updateTitlebarOverflow();
-    });
-}
 
 /**
  * Watch the titlebar's own width — covers window resizes and dock drags
@@ -803,10 +543,10 @@ function setupTitlebarOverflow() {
         // classes land in the same frame as the resize. A rAF hop here would
         // paint one full frame of the overflowed row on every resize step —
         // the window controls visibly stick out before the ⋮ reaction lands.
-        // (Out-of-band callers keep the rAF scheduler above.)
-        new ResizeObserver(() => updateTitlebarOverflow()).observe(dom.titlebar);
+        // (Out-of-band callers keep the rAF scheduler in the controller.)
+        new ResizeObserver(() => titlebarOverflowController.update()).observe(dom.titlebar);
     }
-    scheduleTitlebarOverflowUpdate();
+    titlebarOverflowController.scheduleUpdate();
 }
 
 function renderNotesList() {
@@ -837,7 +577,7 @@ function loadBackupStatus() {
 }
 
 function loadCorruptedList() {
-    return settingsController.loadCorruptedList();
+    return corruptedListController.render();
 }
 
 // ========================================
@@ -892,6 +632,12 @@ function initializeRichEditor() {
     const placeholder = dom.editor.getAttribute('placeholder') || '';
     state.richEditor = window.QuickNotesRichEditor.create(dom.editor, {
         placeholder,
+        // Single source of truth for table geometry (src/constants.js): the
+        // editor bundle cannot import constants.js (window-global script), so
+        // the values are passed in here at create() time.
+        tableCellMinWidth: CONSTANTS.TABLE_CELL_MIN_WIDTH,
+        tableDefaultRows: CONSTANTS.TABLE_DEFAULT_ROWS,
+        tableDefaultCols: CONSTANTS.TABLE_DEFAULT_COLS,
         // The editor tells us WHY it updated: task-checkbox toggles arrive
         // with skipScroll=true, so handleEditorInput saves them like any
         // edit but skips its scroll-to-cursor (the caret usually sits at
@@ -934,12 +680,10 @@ async function loadNotesFromMain({ skipCorruptedToast = false } = {}) {
 
         state.notes = normalizeLoadedNotes(safeArray(loaded));
 
-        tagsController.hydrateFromNotes(state.notes);
-
         // Prune old deleted notes from trash (files older than retention)
         await pruneTrashFiles();
     } catch (error) {
-        console.error('Failed to load notes from main process:', error);
+        reportActionFailure('Could not load your notes.', error);
         state.notes = [];
     }
 }
@@ -967,6 +711,23 @@ function showNotification(message, type = 'info') {
         notification.classList.add('is-leaving');
         setTimeout(() => notification.remove(), CONSTANTS.TIMING.NOTIFICATION_FADE_MS);
     }, CONSTANTS.TIMING.NOTIFICATION_LIFETIME_MS);
+}
+
+/**
+ * Log a failed user action and surface it with the shared error toast.
+ *
+ * The single helper behind every user-visible failure message (load, delete,
+ * restore, permanent delete, empty trash, paste, link, trash upkeep). It reuses
+ * showNotification — never create a second toast/notice widget — and always
+ * keeps the console log, so details survive for debugging.
+ */
+function reportActionFailure(userMessage, detail) {
+    if (detail === undefined || detail === null) {
+        console.error(userMessage);
+    } else {
+        console.error(userMessage, detail);
+    }
+    showNotification(userMessage, 'error');
 }
 
 async function loadSettingsFromMain() {
@@ -1146,44 +907,32 @@ function bindShellEvents() {
     // titlebar is hidden. Item clicks are forwarded to the original buttons.
     on(dom.focusMenuBtn, 'click', (event) => {
         event.stopPropagation();
-        setFocusMenuVisible(!isFocusMenuVisible());
+        titlebarOverflowController.setFocusMenuVisible(
+            !titlebarOverflowController.isFocusMenuVisible()
+        );
     });
 
+    // Both quick menus share ONE forward-click implementation (in the
+    // controller) — an item click closes its menu and clicks the real button.
     on(dom.focusMenuPopup, 'click', (event) => {
-        const item = event.target.closest('[data-forward-target]');
-        if (!item) return;
-        event.stopPropagation();
-        setFocusMenuVisible(false);
-        document.querySelector(item.dataset.forwardTarget)?.click();
+        titlebarOverflowController.forwardItemClick(event, 'focus');
     });
 
-    // Titlebar ⋮ overflow menu: same forwarding pattern as the focus menu.
     on(dom.titlebarOverflowBtn, 'click', (event) => {
         event.stopPropagation();
-        setTitlebarOverflowMenuVisible(!isTitlebarOverflowMenuVisible());
+        titlebarOverflowController.setOverflowMenuVisible(
+            !titlebarOverflowController.isOverflowMenuVisible()
+        );
     });
 
     on(dom.titlebarOverflowPopup, 'click', (event) => {
-        const item = event.target.closest('[data-forward-target]');
-        if (!item) return;
-        event.stopPropagation();
-        setTitlebarOverflowMenuVisible(false);
-        document.querySelector(item.dataset.forwardTarget)?.click();
+        titlebarOverflowController.forwardItemClick(event, 'overflow');
     });
 
     // Click anywhere else → close either quick menu (mousedown so it lands
     // before focus jumps).
     document.addEventListener('mousedown', (event) => {
-        if (isFocusMenuVisible() &&
-            !event.target.closest('#focus-menu-popup') &&
-            !event.target.closest('#focus-menu-btn')) {
-            setFocusMenuVisible(false);
-        }
-        if (isTitlebarOverflowMenuVisible() &&
-            !event.target.closest('#titlebar-overflow-popup') &&
-            !event.target.closest('#titlebar-overflow-btn')) {
-            setTitlebarOverflowMenuVisible(false);
-        }
+        titlebarOverflowController.closeMenusOnOutsidePointerDown(event);
     });
 
     // Focus mode titlebar toggle — routes through the same function as F11,
@@ -1207,8 +956,14 @@ function bindShellEvents() {
         setTrashPanelVisible(false);
     });
 
+    on(dom.emptyTrashBtn, 'click', (event) => {
+        event.stopPropagation();
+        void emptyTrash();
+    });
+
     notesListController.bindEvents(on);
     trashListController.bindEvents(on);
+    corruptedListController.bindEvents(on);
 
     if (dom.searchInput) {
         let searchDebounceTimer = null;
@@ -1337,7 +1092,7 @@ function bindEditorAndToolbarEvents() {
         // A popup left open while the app is in the background is stale UI —
         // close it. The ⋮ button itself stays visible while buttons are
         // collapsed, so collapsed controls remain reachable on re-focus.
-        setTitlebarOverflowMenuVisible(false);
+        titlebarOverflowController.setOverflowMenuVisible(false);
     });
 
     // Window resizes change the title row / strip width — re-fit the title.
@@ -1477,9 +1232,10 @@ function navigateNote(direction) {
     }
 }
 
-// Color palette popup geometry. The chrome (background/border/shadow) lives
-// in styles/chrome.css under .color-palette-popup; only the size is set here
-// because the popup is positioned in JS (shared helper, see popup-position.js).
+// Color palette popup geometry. The chrome (background/border/shadow/z-index)
+// lives in styles/chrome.css under .color-palette-popup; only size and
+// position are set here because the popup is placed in JS by the shared
+// helper (see renderer/popup-position.js).
 const COLOR_POPUP_WIDTH_PX = 140;
 const COLOR_POPUP_HEIGHT_PX = 36;
 
@@ -1501,7 +1257,7 @@ function toggleColorPopup(forceState) {
             viewportWidth: window.innerWidth,
         });
         dom.colorPalettePopup.style.cssText =
-            `position:absolute;left:${left}px;top:${top}px;width:${COLOR_POPUP_WIDTH_PX}px;height:${COLOR_POPUP_HEIGHT_PX}px;z-index:99999;`;
+            `position:absolute;left:${left}px;top:${top}px;width:${COLOR_POPUP_WIDTH_PX}px;height:${COLOR_POPUP_HEIGHT_PX}px;`;
         dom.colorPalettePopup.hidden = false;
     } else {
         dom.colorPalettePopup.hidden = true;
@@ -1589,8 +1345,8 @@ function handleOutsidePanelClick(event) {
 function buildKeyboardUiState() {
     return {
         tableContextMenu: Boolean(dom.tableContextMenu && !dom.tableContextMenu.hidden),
-        focusMenu: isFocusMenuVisible(),
-        titlebarOverflowMenu: isTitlebarOverflowMenuVisible(),
+        focusMenu: titlebarOverflowController.isFocusMenuVisible(),
+        titlebarOverflowMenu: titlebarOverflowController.isOverflowMenuVisible(),
         focusMode: state.isFocusMode,
         trashPreview: state.isTrashPreviewing,
         dockSplitDrag: state.isDockSplitDragging,
@@ -1657,7 +1413,7 @@ function runEscapeShortcutAction(action) {
             hideTableContextMenu();
             return;
         case 'focusMenu':
-            setFocusMenuVisible(false);
+            titlebarOverflowController.setFocusMenuVisible(false);
             return;
         case 'focusMode':
             toggleFocusMode();
@@ -1678,7 +1434,7 @@ function runEscapeShortcutAction(action) {
             setTrashPanelVisible(false);
             return;
         case 'titlebarOverflowMenu':
-            setTitlebarOverflowMenuVisible(false);
+            titlebarOverflowController.setOverflowMenuVisible(false);
             return;
         case 'colorPopup':
             toggleColorPopup(false);
@@ -1738,7 +1494,14 @@ function handleLinkClicks(event) {
         event.preventDefault();
         const href = event.target.href;
         if (href) {
-            callApi('openExternal', href);
+            // Main returns false when the URL is blocked or the open fails —
+            // both must be visible, not silent (openExternal never rejects for
+            // a blocked URL, it returns false).
+            void callApi('openExternal', href)
+                .then(opened => {
+                    if (!opened) reportActionFailure('Could not open that link.');
+                })
+                .catch(error => reportActionFailure('Could not open that link.', error));
         }
     }
 }
@@ -1764,20 +1527,29 @@ function handleTableContextMenu(event) {
     showTableContextMenu(event.clientX, event.clientY);
 }
 
-function showTableContextMenu(left, top) {
+function showTableContextMenu(x, y) {
     const menu = dom.tableContextMenu;
     if (!menu) return;
 
+    // Same recipe as every anchored popup (see renderer/popup-position.js):
+    // measure the hidden menu, then let the shared math clamp the left edge
+    // inside the window and open above the click point — dropping below it
+    // when there is no headroom. The click point acts as a 0x0 anchor.
     menu.hidden = false;
     menu.style.visibility = 'hidden';
     menu.style.left = '0px';
     menu.style.top = '0px';
 
-    const padding = 8;
-    const maxLeft = Math.max(padding, window.innerWidth - menu.offsetWidth - padding);
-    const maxTop = Math.max(padding, window.innerHeight - menu.offsetHeight - padding);
-    menu.style.left = `${Math.min(Math.max(left, padding), maxLeft)}px`;
-    menu.style.top = `${Math.min(Math.max(top, padding), maxTop)}px`;
+    const { left, top } = computeAnchoredPopupPosition({
+        anchorTop: y,
+        anchorBottom: y,
+        anchorLeft: x,
+        popupWidth: menu.offsetWidth,
+        popupHeight: menu.offsetHeight,
+        viewportWidth: window.innerWidth,
+    });
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
     menu.style.visibility = 'visible';
 }
 
@@ -1815,15 +1587,20 @@ async function handleEditorImagePaste(event) {
         return;
     }
 
-    const arrayBuffer = await blob.arrayBuffer();
-    const buffer = new Uint8Array(arrayBuffer);
-
-    if (!hasApiMethod('saveImage')) return;
+    // From here the paste is already prevented — any failure below must be
+    // visible, or the user's image would silently vanish.
     try {
+        const arrayBuffer = await blob.arrayBuffer();
+        const buffer = new Uint8Array(arrayBuffer);
+
+        if (!hasApiMethod('saveImage')) {
+            reportActionFailure('Could not save the pasted image.');
+            return;
+        }
         const filePath = await callApi('saveImage', buffer);
         if (filePath) state.richEditor?.insertImage(filePath);
     } catch (error) {
-        console.error('Failed to save pasted image:', error);
+        reportActionFailure('Could not save the pasted image.', error);
     }
 }
 
@@ -1997,10 +1774,10 @@ function setPeekCollapsed(collapsed) {
         }
     }
     // Quick menus would be clipped by the collapsed strip — close them.
-    setFocusMenuVisible(false);
-    setTitlebarOverflowMenuVisible(false);
+    titlebarOverflowController.setFocusMenuVisible(false);
+    titlebarOverflowController.setOverflowMenuVisible(false);
     scheduleTitleFit();
-    scheduleTitlebarOverflowUpdate();
+    titlebarOverflowController.scheduleUpdate();
 }
 
 // --- Icon-style expand reveal ------------------------------------------------
@@ -2116,8 +1893,8 @@ function toggleFocusMode() {
 
     // The titlebar is display:none while Focus Mode is on — drop any
     // leftover overflow decision so nothing leaks on exit.
-    setTitlebarOverflowMenuVisible(false);
-    scheduleTitlebarOverflowUpdate();
+    titlebarOverflowController.setOverflowMenuVisible(false);
+    titlebarOverflowController.scheduleUpdate();
 
     // The title row re-fits its title for Focus Mode's larger font.
     scheduleTitleFit();
@@ -2244,11 +2021,11 @@ function applyDockLayout() {
     settingsController.updateFloatingTopToggleUi();
     // Docking changes which buttons exist and hides the window controls —
     // the overflow decision must be made against the new layout.
-    scheduleTitlebarOverflowUpdate();
+    titlebarOverflowController.scheduleUpdate();
     // Docking also changes which quick-menu actions can do anything (Resize,
-    // Pin on Top, Show All Notes become no-ops) — re-derive the focus menu's
-    // items even while it is closed, so reopening never shows stale entries.
-    renderQuickMenuItems(dom.focusMenuPopup);
+    // Pin on Top, Show All Notes become no-ops) — re-derive both menus' items
+    // even while they are closed, so reopening never shows stale entries.
+    titlebarOverflowController.renderMenus();
 
     // Docked windows are never draggable (the AppBar owns geometry) — hand
     // the title back to editing there.
@@ -2259,12 +2036,10 @@ function applyDockLayout() {
 // DOCK SPLIT RESIZER
 // ========================================
 function setDockSplitRatio(nextRatio) {
-    state.dockSplitRatio = clampNumber(
-        nextRatio,
-        CONSTANTS.DOCK_SPLIT.MIN_RATIO,
-        CONSTANTS.DOCK_SPLIT.MAX_RATIO,
-        CONSTANTS.DOCK_SPLIT.DEFAULT_RATIO
-    );
+    // clampDockRatio (src/renderer/dock-split.js) is the single owner of the
+    // dock-split ratio rule: [MIN_RATIO, MAX_RATIO] with DEFAULT_RATIO as the
+    // fallback for non-numeric values.
+    state.dockSplitRatio = clampDockRatio(nextRatio, CONSTANTS.DOCK_SPLIT, clampNumber);
     document.documentElement.style.setProperty('--dock-editor-ratio', state.dockSplitRatio.toFixed(2));
 }
 
@@ -2292,18 +2067,18 @@ function handleDockSplitResize(event) {
 
         const splitterHeight = dom.dockSplitter?.getBoundingClientRect().height
             || CONSTANTS.DOCK_SPLIT.DRAG_HANDLE_PX;
-        const minEditorHeight = CONSTANTS.DOCK_SPLIT.MIN_EDITOR_PX;
-        const minNotesHeight = CONSTANTS.DOCK_SPLIT.MIN_NOTES_PX;
-        const maxEditorHeight = Math.max(minEditorHeight, rect.height - minNotesHeight - splitterHeight);
-        const fallbackEditorHeight = rect.height * (state.dockSplitRatio / 100);
-        const pointerEditorHeight = pendingEvent.clientY - rect.top - splitterHeight / 2;
-        const clampedEditorHeight = clampNumber(
-            pointerEditorHeight,
-            minEditorHeight,
-            maxEditorHeight,
-            fallbackEditorHeight
-        );
-        const ratio = (clampedEditorHeight / rect.height) * 100;
+        // Pointer → ratio math is pure (src/renderer/dock-split.js); this
+        // function keeps only the pointer capture, the rAF hop and the
+        // --dock-editor-ratio write (via setDockSplitRatio).
+        const ratio = ratioFromPointer({
+            clientY: pendingEvent.clientY,
+            layoutTop: rect.top,
+            layoutHeight: rect.height,
+            splitterHeight,
+            currentRatio: state.dockSplitRatio,
+            limits: CONSTANTS.DOCK_SPLIT,
+            clampNumber,
+        });
         setDockSplitRatio(ratio);
     });
 }
@@ -2424,11 +2199,9 @@ function updateMetadataDisplay(note) {
         return;
     }
 
-    // Character count (strip HTML)
-    const tempDiv = document.createElement('div');
-    tempDiv.innerHTML = note.content || '';
-    const textContent = tempDiv.textContent || tempDiv.innerText || '';
-    const charCountText = `${textContent.length} chars`;
+    // Character count — the SAME plain-text stripping the notes list uses
+    // (renderer/notes-list.js). Do not grow a second HTML-to-text probe here.
+    const charCountText = `${stripHtmlToText(note.content || '').length} chars`;
     if (dom.metaChars) dom.metaChars.textContent = charCountText;
     if (dom.metaCharsDot) dom.metaCharsDot.title = charCountText;
 
@@ -2459,21 +2232,31 @@ function startRelativeTimeRefresh() {
     }, RELATIVE_TIME_REFRESH_MS);
 }
 
+/**
+ * One paint of the title character counter (load, type, and post-save
+ * filename sync all use this). The warning/error thresholds come from the
+ * shared titleCounterState rule — never inline the comparison again.
+ */
+function renderTitleCounter(count) {
+    if (!dom.titleCharCounter) return;
+    dom.titleCharCounter.textContent = `${count}/${NOTE_TITLE_MAX_LENGTH}`;
+    const counterState = titleCounterState(
+        count,
+        NOTE_TITLE_MAX_LENGTH,
+        TITLE_COUNTER_WARNING_RATIO
+    );
+    dom.titleCharCounter.classList.toggle('warning', counterState === 'warning');
+    dom.titleCharCounter.classList.toggle('error', counterState === 'error');
+}
+
 function applyNoteToEditor(note) {
     if (!note) return;
     setEditorContent(note.content || '');
     if (dom.noteTitleInput) dom.noteTitleInput.value = note.title || '';
 
-    // Initialize character counter with proper color
-    if (dom.titleCharCounter && dom.noteTitleInput) {
-        const count = dom.noteTitleInput.value.length;
-        dom.titleCharCounter.textContent = `${count}/${NOTE_TITLE_MAX_LENGTH}`;
-        dom.titleCharCounter.classList.remove('warning', 'error');
-        if (count >= NOTE_TITLE_MAX_LENGTH) {
-            dom.titleCharCounter.classList.add('error');
-        } else if (count > NOTE_TITLE_MAX_LENGTH * 0.8) {
-            dom.titleCharCounter.classList.add('warning');
-        }
+    // Initialize the counter with the same rule typing uses
+    if (dom.noteTitleInput) {
+        renderTitleCounter(dom.noteTitleInput.value.length);
     }
 
     updateMetadataDisplay(note);
@@ -2498,9 +2281,15 @@ async function deleteNote(noteId, event) {
     saveController.discardPendingIf(noteId);
 
     // Move file to trash via main process
-    const result = await callApi('deleteNote', noteId);
-    if (!result.success) {
-        console.error('Failed to delete note:', result.error);
+    let result;
+    try {
+        result = await callApi('deleteNote', noteId);
+    } catch (error) {
+        reportActionFailure('Could not move that note to Trash.', error);
+        return;
+    }
+    if (!result?.success) {
+        reportActionFailure('Could not move that note to Trash.', result?.error);
         return;
     }
 
@@ -2527,6 +2316,10 @@ async function togglePin(noteId, event) {
     if (event) event.stopPropagation();
     const note = getNoteById(noteId);
     if (!note || isNoteDeleted(note)) return;
+    // Optimistic flip for an instant star; on save failure the values below
+    // are reverted so the list never shows a pin state that is not on disk.
+    const previousPinned = note.pinned;
+    const previousUpdatedAt = note.updatedAt;
     note.pinned = !note.pinned;
     note.updatedAt = new Date().toISOString();
     if (note.id === state.currentNoteId) {
@@ -2536,11 +2329,17 @@ async function togglePin(noteId, event) {
     try {
         const result = await callApi('saveNote', note);
         if (!result?.success) {
-            showNotification('Could not save pin change.', 'error');
+            throw new Error(result?.error || 'Pin save was not successful');
         }
     } catch (error) {
-        console.error('Failed to save pin state:', error);
-        showNotification('Could not save pin change.', 'error');
+        // Put the star (and timestamp) back — the save did not happen.
+        note.pinned = previousPinned;
+        note.updatedAt = previousUpdatedAt;
+        if (note.id === state.currentNoteId) {
+            updateMetadataDisplay(note);
+        }
+        renderNotesList();
+        reportActionFailure('Could not save pin change.', error);
     }
 }
 
@@ -2550,9 +2349,15 @@ async function restoreNote(noteId, event) {
     if (!note || !isNoteDeleted(note)) return;
     
     // Restore file from trash via main process
-    const result = await callApi('restoreNote', noteId);
-    if (!result.success) {
-        console.error('Failed to restore note:', result.error);
+    let result;
+    try {
+        result = await callApi('restoreNote', noteId);
+    } catch (error) {
+        reportActionFailure('Could not restore that note.', error);
+        return;
+    }
+    if (!result?.success) {
+        reportActionFailure('Could not restore that note.', result?.error);
         return;
     }
     
@@ -2576,8 +2381,17 @@ async function restoreNote(noteId, event) {
 async function permanentlyDeleteNote(noteId, event) {
     event?.stopPropagation();
     if (!confirm('Permanently delete this note? This cannot be undone.')) return;
-    const result = await callApi('permanentDelete', noteId);
-    if (!result.success) return;
+    let result;
+    try {
+        result = await callApi('permanentDelete', noteId);
+    } catch (error) {
+        reportActionFailure('Could not permanently delete that note.', error);
+        return;
+    }
+    if (!result?.success) {
+        reportActionFailure('Could not permanently delete that note.', result?.error);
+        return;
+    }
     const wasPreviewingDeleted = state.isTrashPreviewing && state.trashPreviewNoteId === noteId;
     state.notes = state.notes.filter(note => note.id !== noteId);
     if (wasPreviewingDeleted) {
@@ -2587,6 +2401,49 @@ async function permanentlyDeleteNote(noteId, event) {
     }
     renderNotesList();
     void renderTrashList();
+}
+
+/**
+ * Empty the whole Trash: confirm, flush queued writes, then one IPC call.
+ * Sibling of permanentlyDeleteNote — same confirm pattern, same failure
+ * toast policy, same preview-exit handling (all deleted notes are gone, so
+ * any open trash preview must hand the editor back to the active note).
+ */
+async function emptyTrash() {
+    // Nothing to delete: friendly info toast instead of a scary confirm.
+    const hasDeletedNotes = state.notes.some(isNoteDeleted);
+    if (!hasDeletedNotes) {
+        showNotification('Trash is already empty.', 'info');
+        return;
+    }
+
+    if (!confirm('Permanently delete all notes in Trash? This cannot be undone.')) return;
+
+    // Same race thinking as deleteNote: let queued writes finish before any
+    // file deletion, so a pending edit is never silently wiped with the Trash.
+    await flushPendingSave();
+
+    let result;
+    try {
+        result = await callApi('emptyTrash');
+    } catch (error) {
+        reportActionFailure('Could not empty the Trash.', error);
+        return;
+    }
+    if (!result?.success) {
+        reportActionFailure('Could not empty the Trash.', result?.error);
+        return;
+    }
+
+    // Every deleted note is gone — including one being trash-previewed.
+    const wasPreviewingDeleted = state.isTrashPreviewing;
+    state.notes = state.notes.filter(note => !isNoteDeleted(note));
+    if (wasPreviewingDeleted) {
+        restoreEditorAfterTrashPreview();
+    }
+    renderNotesList();
+    void renderTrashList();
+    showNotification(result.count > 0 ? 'Trash emptied.' : 'Trash is already empty.', 'info');
 }
 
 function setEditorReadOnly(isReadOnly) {
@@ -2608,7 +2465,6 @@ function showTrashPreview(noteId) {
     if (!note || !isNoteDeleted(note)) return;
     state.isTrashPreviewing = true;
     state.trashPreviewNoteId = note.id;
-    state.lastActiveNoteId = state.currentNoteId;
     if (!state.isDocked && state.showNotesOnlyMode) {
         state.showNotesOnlyMode = false;
         applyDockLayout();
@@ -2628,7 +2484,6 @@ function exitTrashPreview() {
     if (!state.isTrashPreviewing) return;
     state.isTrashPreviewing = false;
     state.trashPreviewNoteId = null;
-    state.lastActiveNoteId = null;
     setEditorReadOnly(false);
     // Note: Don't call applyNoteToEditor here - let the caller handle it
     // This prevents double application and cursor issues
@@ -2665,15 +2520,14 @@ function updateNavigationButtonsState() {
     const prevNote = index > 0 ? activeNotes[index - 1] : null;
     const nextNote = index >= 0 && index < count - 1 ? activeNotes[index + 1] : null;
 
+    // Disabled styling is CSS (.bottom-bar-btn:disabled) — never inline
+    // opacity/pointer-events. The live hint rides the shared tooltip
+    // (data-tooltip), matching the titlebar buttons.
     dom.prevNoteBtn.disabled = isFirst;
-    dom.prevNoteBtn.style.opacity = isFirst ? '0.5' : '1';
-    dom.prevNoteBtn.style.pointerEvents = isFirst ? 'none' : 'auto';
-    dom.prevNoteBtn.title = prevNote ? `Previous: ${prevNote.title || 'Untitled'}` : 'No previous note';
+    dom.prevNoteBtn.dataset.tooltip = prevNote ? `Previous: ${prevNote.title || 'Untitled'}` : 'No previous note';
 
     dom.nextNoteBtn.disabled = isLast;
-    dom.nextNoteBtn.style.opacity = isLast ? '0.5' : '1';
-    dom.nextNoteBtn.style.pointerEvents = isLast ? 'none' : 'auto';
-    dom.nextNoteBtn.title = nextNote ? `Next: ${nextNote.title || 'Untitled'}` : 'No next note';
+    dom.nextNoteBtn.dataset.tooltip = nextNote ? `Next: ${nextNote.title || 'Untitled'}` : 'No next note';
 }
 
 function triggerResetWindowSize() {
@@ -2715,21 +2569,10 @@ async function handleEditorInput(event) {
 
     let nextContent = getEditorHTML();
     
-    // Strip empty placeholder content before saving
-    // Normalize: remove all whitespace and compare
-    const normalizedContent = nextContent.replace(/\s+/g, '').toLowerCase();
-    const isEmptyPlaceholder = 
-        normalizedContent === '<p></p>' ||
-        normalizedContent === '<p><br></p>' ||
-        normalizedContent === '<div><br></div>' ||
-        normalizedContent === '<div><br/></div>' ||
-        normalizedContent === '<br>' ||
-        normalizedContent === '<br/>' ||
-        normalizedContent === '';
-    
-    if (isEmptyPlaceholder) {
-        nextContent = '';
-    }
+    // Empty placeholder content (just created / fully cleared) is decided by
+    // the ONE shared helper — the same one the Tiptap adapter uses. Never
+    // grow a second list of empty forms here.
+    nextContent = normalizeEmptyHtml(nextContent);
     
     // Check if content actually changed from last saved state
     const hasContentChanged = current.content !== nextContent;
@@ -2760,10 +2603,6 @@ async function handleEditorInput(event) {
     if (!event || event.skipScroll !== true) {
         scrollToCursor();
     }
-}
-
-function enqueuePendingSave() {
-    return saveController.enqueuePendingSave();
 }
 
 function scheduleDebouncedSave() {
@@ -2803,42 +2642,31 @@ function scrollToCursor() {
     state.richEditor.scrollToSelection(dom.editor, state.settings.typewriterMode);
 }
 
-// No /g flag: .test() with /g is stateful and flips true/false on repeated calls.
-const INVALID_FILENAME_CHARS = /[\\/:*?"<>|]/;
-
 async function handleTitleInput() {
     if (state.isTrashPreviewing) return;
     const current = getCurrentNote();
     if (!current || !dom.noteTitleInput) return;
 
-    let nextTitle = dom.noteTitleInput.value;
-    const maxLength = NOTE_TITLE_MAX_LENGTH;
+    // Strip invalid filename characters in real time via the shared
+    // sanitizer. strippedCount replaces the old `.test()` probe entirely —
+    // a /g regex is stateful with .test() and must never be used there.
+    const { nextTitle, strippedCount } = sanitizeNoteTitle(dom.noteTitleInput.value);
 
-    // Strip invalid filename characters in real-time
-    const originalLength = nextTitle.length;
-    const hasInvalidChars = INVALID_FILENAME_CHARS.test(nextTitle);
-    nextTitle = nextTitle.replace(/[\\/:*?"<>|]/g, '');
-
-    if (hasInvalidChars) {
+    if (strippedCount > 0) {
         dom.noteTitleInput.classList.add('has-invalid-char');
         setTimeout(() => {
             dom.noteTitleInput.classList.remove('has-invalid-char');
         }, CONSTANTS.TIMING.INVALID_TITLE_FLASH_MS);
     }
 
-    if (nextTitle.length !== originalLength && dom.noteTitleInput.value !== nextTitle) {
+    if (strippedCount > 0 && dom.noteTitleInput.value !== nextTitle) {
         const cursorPos = dom.noteTitleInput.selectionStart;
         dom.noteTitleInput.value = nextTitle;
-        const newCursorPos = Math.max(0, cursorPos - (originalLength - nextTitle.length));
+        const newCursorPos = Math.max(0, cursorPos - strippedCount);
         dom.noteTitleInput.setSelectionRange(newCursorPos, newCursorPos);
     }
 
-    if (dom.titleCharCounter) {
-        const count = nextTitle.length;
-        dom.titleCharCounter.textContent = `${count}/${maxLength}`;
-        dom.titleCharCounter.classList.toggle('warning', count > maxLength * 0.8 && count <= maxLength);
-        dom.titleCharCounter.classList.toggle('error', count > maxLength);
-    }
+    renderTitleCounter(nextTitle.length);
 
     const hasTitleChanged = current.title !== nextTitle;
     current.title = nextTitle;
@@ -2900,10 +2728,7 @@ async function saveCurrentNote() {
             note.title = filenameWithoutExt;
             if (state.currentNoteId === note.id && dom.noteTitleInput) {
                 dom.noteTitleInput.value = filenameWithoutExt;
-                if (dom.titleCharCounter) {
-                    dom.titleCharCounter.textContent = `${filenameWithoutExt.length}/${NOTE_TITLE_MAX_LENGTH}`;
-                    dom.titleCharCounter.classList.remove('warning', 'error');
-                }
+                renderTitleCounter(filenameWithoutExt.length);
             }
         }
     }
@@ -2912,12 +2737,14 @@ async function saveCurrentNote() {
 }
 
 function showSaveError() {
-    // Simple visual feedback for save error (single full-width title border)
+    // Save failure reuses the title wrapper's danger chrome via a class —
+    // the same edge colour invalid characters use (var(--danger)). Never
+    // set an inline colour here.
     const titleWrapper = dom.noteTitleInput?.closest('.note-title-wrapper');
     if (titleWrapper) {
-        titleWrapper.style.borderBottomColor = '#ff5555';
+        titleWrapper.classList.add('save-error');
         setTimeout(() => {
-            titleWrapper.style.borderBottomColor = '';
+            titleWrapper.classList.remove('save-error');
         }, CONSTANTS.TIMING.SAVE_ERROR_CLEAR_MS);
     }
 }
@@ -2949,8 +2776,8 @@ function insertTableAtCursor() {
     }
 
     const completed = state.richEditor.insertTable({
-        rows: 3,
-        cols: 3,
+        rows: CONSTANTS.TABLE_DEFAULT_ROWS,
+        cols: CONSTANTS.TABLE_DEFAULT_COLS,
         withHeaderRow: true,
     });
     if (!completed) {
@@ -2997,23 +2824,6 @@ async function runAutoBackup() {
     } finally {
         await loadBackupStatus();
     }
-}
-
-function formatTimestamp(value) {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '-';
-
-    const datePart = date.toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric'
-    });
-    const timePart = date.toLocaleTimeString(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
-    });
-
-    return `${datePart} ${timePart}`;
 }
 
 // ========================================

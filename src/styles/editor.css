@@ -10,22 +10,22 @@
 }
 
 .app.trash-preview .note-title-input {
-    color: #ff6b6b !important;
+    color: var(--danger) !important;
     opacity: 1;
 }
 
 .app.trash-preview .note-title-wrapper {
-    border-bottom-color: rgba(255, 107, 107, 0.45);
+    border-bottom-color: rgba(var(--danger-rgb), 0.45);
 }
 
 .app.trash-preview .note-title-wrapper:focus-within {
-    border-bottom-color: rgba(255, 107, 107, 0.7);
+    border-bottom-color: rgba(var(--danger-rgb), 0.7);
 }
 
 .app.trash-preview .editor {
-    border: 2px solid rgba(255, 107, 107, 0.4) !important;
+    border: 2px solid rgba(var(--danger-rgb), 0.4) !important;
     border-radius: var(--radius-md);
-    background: rgba(255, 107, 107, 0.03);
+    background: rgba(var(--danger-rgb), 0.03);
 }
 
 .editor {
@@ -39,7 +39,7 @@
     /* Slightly lighter writing surface than the title band */
     background: rgba(255, 255, 255, 0.015);
     color: var(--text);
-    font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    font-family: var(--font-family);
     font-size: 14px;
     line-height: 1.75;
     caret-color: var(--accent);
@@ -273,7 +273,7 @@
     user-select: text;
     -webkit-user-select: text;
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.25) rgba(255, 255, 255, 0.05);
+    scrollbar-color: var(--scroll-thumb) var(--scroll-track);
 }
 
 .editor table {
@@ -347,30 +347,6 @@
     cursor: col-resize;
 }
 
-.editor .tableWrapper::-webkit-scrollbar {
-    height: 6px;
-}
-
-.editor .tableWrapper::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.editor .tableWrapper::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-    border: 1px solid transparent;
-    background-clip: content-box;
-}
-
-.editor .tableWrapper::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
-}
-
-.editor .tableWrapper::-webkit-scrollbar-thumb:active {
-    background: rgba(255, 255, 255, 0.6);
-}
-
 .table-context-menu {
     position: fixed;
     min-width: 190px;
@@ -379,7 +355,7 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-popup);
-    z-index: 10000;
+    z-index: var(--z-popup);
 }
 
 .table-context-menu[hidden] {
@@ -414,31 +390,6 @@
     height: 1px;
     margin: 4px 5px;
     background: var(--border);
-}
-
-/* Modern pill scrollbar for editor - whitish style */
-.editor::-webkit-scrollbar {
-    width: 6px;
-}
-
-.editor::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.editor::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-    border: 1px solid transparent;
-    background-clip: content-box;
-}
-
-.editor::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
-}
-
-.editor::-webkit-scrollbar-thumb:active {
-    background: rgba(255, 255, 255, 0.6);
 }
 
 .editor h1,
@@ -489,7 +440,7 @@
     height: 14px;
     font-size: 9px;
     font-weight: 700;
-    font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    font-family: var(--font-family);
     color: var(--text-muted);
     display: flex;
     align-items: center;

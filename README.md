@@ -17,7 +17,7 @@ If behavior and documentation ever conflict, treat **source code and tests** as 
 - A pinned floating window stays above the taskbar and Start-menu pop-ups: if you click the taskbar while the note is pinned (including in peek mode), the note automatically re-claims its topmost seat instead of staying hidden behind the taskbar.
 - The status bar (character count, created/updated dates) scrolls sideways when it is wider than the window — no scrollbar is shown. Scroll with the mouse wheel, Shift+wheel, or a trackpad swipe.
 - Hovering any title-bar button, Focus Mode title-row button, or an item inside a ⋮ menu for about 0.8 seconds shows a tooltip with the action's name; when the action has a keyboard shortcut, the tooltip also shows it as key chips. ⋮ menu items show the same tooltip as the real button they trigger.
-- Supports pinned notes, note search, tag filtering (up to 3 tags per note), Trash, restore, permanent delete, automatic pruning of Trash files older than 35 days, and recovery of corrupted note files (Settings → Note recovery).
+- Supports pinned notes, note search, tag filtering (up to 3 tags per note), Trash, restore, permanent delete, Empty Trash, automatic pruning of Trash files older than 35 days, and recovery of corrupted note files (Settings → Note recovery).
 - Supports focus mode, peek mode (the floating window collapses when it loses focus — to its title bar by default, or to a small square showing the **real app icon** via Settings → Peek Mode → Collapsed Style; collapse and expand animate with a short, smooth glide — the icon pops in with a springy fade, and on expand the icon rides the glide while the note fades back in at the settle), typewriter scrolling, font size, font color, and window transparency settings.
 - Saves pasted images under the notes data folder and inserts `file://` image links.
 - Opens note links in the system browser after main-process URL validation (`http` / `https` only).
@@ -61,7 +61,7 @@ Supported features:
 - Editable tables (toolbar insert or paste from spreadsheet). Columns are resizable; long text wraps; the table scrolls horizontally without widening the app. Excel-only styling (formulas, fills, borders, column widths) is not imported.
 - Table text selection via drag or Shift-click; triple-click selects the cell’s text (not the whole note).
 - Images (paste max 10 MB), horizontal rules, typography replacements, placeholder text.
-- Quote blocks (`>` + Space) and code blocks (``` + Space) with charcoal-themed styling; blockquotes show a sidebar rule, code sits on an inset dark panel.
+- Quote blocks and code blocks with charcoal-themed styling; blockquotes show a sidebar rule, code sits on an inset dark panel.
 - Dividers (`---` + Space) always leave a typeable line directly below the rule — the caret lands there ready to type, also in typewriter mode. The rule appears exactly when you press Space (never mid-typing) and adds no stray characters to the next line.
 - Deleting a divider takes one press: **Backspace** at the start of the line below it, or **Delete** at the end of the line above it. You can also click the rule (it highlights blue) and press Delete, or select it with the arrow keys. `---` typed mid-sentence or inside a list stays plain text — only a line that starts with exactly `---` becomes a rule.
 - Collapsible headings (UI-only; collapse state is **not** saved into note HTML and resets when you switch notes, so folds never hide content of another note).
@@ -123,6 +123,7 @@ There is **no** JSON database for active notes.
 - Close: main sends `prepare-for-close` → renderer flushes saves → `close-ready` → AppBar release if needed → window closes.
 - If close hangs (no answer within ~8s, or you close again while waiting), the app force-exits after a best-effort AppBar release so you are not stuck always-on-top.
 - Settings and backups also use temp-then-rename patterns.
+- If an action fails (loading notes, moving to Trash, restoring, permanent delete, emptying the Trash, saving a pasted image, opening a link), the app shows an on-screen message instead of failing silently.
 
 This suits normal single-user use. It does **not** guarantee recovery from hard power loss, OS crash, disk failure, antivirus interference, or manual file deletion.
 
@@ -210,7 +211,7 @@ npm run build:assets
 | `preload.js` | Safe `window.electronAPI` bridge |
 | `src/index.html` | Renderer shell |
 | `src/constants.js` | Defaults, limits, timing, settings normalization (runtime source of truth) |
-| `src/config.template.js` | Documented config snapshot only—not loaded at runtime |
+| `src/config.template.js` | Not loaded; not a config twin — runtime values live in `src/constants.js` (doc map: `AGENTS.md`) |
 | `src/ipc-channels.js` | Single IPC channel contract |
 | `src/app.js` | Renderer UI orchestration |
 | `src/tiptap-editor.js` | Tiptap setup and editor adapter |
@@ -231,7 +232,6 @@ npm run build:assets
 ## Current UI Limitations
 
 - Corrupted notes are listed in **Settings → Note recovery** with a per-item Restore button; recovery is unavailable only if the preload bridge fails to load.
-- `emptyTrash` is already wired end-to-end (main process → note repository → preload bridge), but the UI offers no Empty Trash button — only per-note permanent delete plus age-based pruning.
 
 ## Practical Release Checklist
 

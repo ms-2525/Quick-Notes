@@ -161,7 +161,7 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-popup);
-    z-index: 10000;
+    z-index: var(--z-popup);
 }
 
 .focus-menu-popup[hidden] {
@@ -587,25 +587,6 @@ textarea:focus-visible {
     pointer-events: none;
 }
 
-/* Pill scrollbar for settings panel */
-.settings-panel::-webkit-scrollbar {
-    width: 5px;
-}
-
-.settings-panel::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.settings-panel::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-}
-
-.settings-panel::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
-}
-
 .settings-panel.visible {
     display: flex;
     pointer-events: auto;
@@ -997,8 +978,8 @@ select.setting-input {
 
 .backup-status.error {
     color: var(--danger);
-    border-color: rgba(239, 68, 68, 0.35);
-    background: rgba(239, 68, 68, 0.07);
+    border-color: rgba(var(--danger-rgb), 0.35);
+    background: rgba(var(--danger-rgb), 0.07);
 }
 
 .setting-hint {
@@ -1008,8 +989,8 @@ select.setting-input {
 }
 
 .cleanup-result.error {
-    background: rgba(239, 68, 68, 0.1);
-    border-color: rgba(239, 68, 68, 0.25);
+    background: rgba(var(--danger-rgb), 0.1);
+    border-color: rgba(var(--danger-rgb), 0.25);
     color: var(--danger);
 }
 
@@ -1360,8 +1341,8 @@ select.setting-input {
     height: 28px;
     padding: 0;
     border-radius: var(--radius-md);
-    background: rgba(239, 68, 68, 0.08);
-    border-color: rgba(239, 68, 68, 0.3);
+    background: rgba(var(--danger-rgb), 0.08);
+    border-color: rgba(var(--danger-rgb), 0.3);
     color: var(--danger);
 }
 
@@ -1370,7 +1351,7 @@ select.setting-input {
     background: var(--danger-soft);
     border-color: var(--danger);
     color: var(--danger);
-    box-shadow: 0 0 12px rgba(239, 68, 68, 0.3);
+    box-shadow: 0 0 12px rgba(var(--danger-rgb), 0.3);
 }
 
 .notes-header-btn.trash-btn svg {
@@ -1459,31 +1440,6 @@ select.setting-input {
     font-size: 12px;
 }
 
-/* Modern pill scrollbar - whitish style */
-.notes-list::-webkit-scrollbar {
-    width: 6px;
-}
-
-.notes-list::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.notes-list::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-    border: 1px solid transparent;
-    background-clip: content-box;
-}
-
-.notes-list::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
-}
-
-.notes-list::-webkit-scrollbar-thumb:active {
-    background: rgba(255, 255, 255, 0.6);
-}
-
 .note-item {
     padding: 10px 12px;
     border-radius: var(--radius-lg);
@@ -1539,17 +1495,6 @@ select.setting-input {
     gap: 3px;
 }
 
-.note-item-preview {
-    font-size: 10px;
-    color: rgba(232, 232, 240, 0.4);
-    line-height: 1.3;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    margin-top: 2px;
-}
-
 .note-item-tags {
     display: flex;
     flex-wrap: wrap;
@@ -1561,7 +1506,7 @@ select.setting-input {
     font-size: 9px;
     padding: 2px 6px;
     background: var(--accent-soft);
-    border: 1px solid rgba(59, 130, 246, 0.25);
+    border: 1px solid rgba(var(--accent-rgb), 0.25);
     border-radius: var(--radius-md);
     color: var(--text);
     cursor: pointer;
@@ -1581,8 +1526,8 @@ select.setting-input {
 }
 
 .tag-filter-btn {
-    background: rgba(99, 102, 241, 0.1);
-    border: 1px solid rgba(99, 102, 241, 0.3);
+    background: var(--accent-soft);
+    border: 1px solid rgba(var(--accent-rgb), 0.3);
     border-radius: 12px;
     color: var(--text-muted);
     font-size: 11px;
@@ -1596,10 +1541,10 @@ select.setting-input {
 
 .tag-filter-btn:hover,
 .tag-filter-btn.active {
-    background: rgba(99, 102, 241, 0.2);
+    background: var(--accent-soft-hover);
     border-color: var(--accent);
     color: var(--accent-hover);
-    box-shadow: 0 0 8px rgba(99, 102, 241, 0.2);
+    box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.2);
 }
 
 .tag-filter-dropdown {
@@ -1607,36 +1552,17 @@ select.setting-input {
     top: 100%;
     right: 0;
     margin-top: 4px;
-    background: rgba(20, 22, 30, 0.98);
+    background: var(--bg-elevated);
     border: 1px solid var(--border);
     border-radius: 6px;
     min-width: 120px;
     max-height: 200px;
     overflow-y: auto;
-    z-index: 100;
+    z-index: var(--z-popup);
     display: none;
     flex-direction: column;
     padding: 4px 0;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-}
-
-/* Pill scrollbar for tag filter dropdown */
-.tag-filter-dropdown::-webkit-scrollbar {
-    width: 4px;
-}
-
-.tag-filter-dropdown::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.tag-filter-dropdown::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-}
-
-.tag-filter-dropdown::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
+    box-shadow: var(--shadow-popup);
 }
 
 .tag-filter-dropdown.visible {
@@ -1754,7 +1680,7 @@ select.setting-input {
     background: rgba(30, 20, 20, 0.98);
     border: 2px solid var(--danger);
     border-radius: var(--radius-lg);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), 0 0 20px rgba(239, 68, 68, 0.15);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), 0 0 20px rgba(var(--danger-rgb), 0.15);
     display: none;
     flex-direction: column;
     max-height: 70%;
@@ -1770,12 +1696,18 @@ select.setting-input {
     align-items: center;
     justify-content: space-between;
     padding: 10px 12px;
-    border-bottom: 1px solid rgba(239, 68, 68, 0.3);
+    border-bottom: 1px solid rgba(var(--danger-rgb), 0.3);
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.5px;
     color: var(--danger);
+}
+
+.trash-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
 .trash-close-btn {
@@ -1800,25 +1732,6 @@ select.setting-input {
     padding: 8px;
 }
 
-/* Pill scrollbar for trash list */
-.trash-list::-webkit-scrollbar {
-    width: 4px;
-}
-
-.trash-list::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.trash-list::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-}
-
-.trash-list::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
-}
-
 .trash-item {
     display: flex;
     align-items: center;
@@ -1833,8 +1746,8 @@ select.setting-input {
 }
 
 .trash-item:hover {
-    background: rgba(239, 68, 68, 0.08);
-    border-color: rgba(239, 68, 68, 0.2);
+    background: rgba(var(--danger-rgb), 0.08);
+    border-color: rgba(var(--danger-rgb), 0.2);
     color: var(--text);
 }
 
@@ -1852,16 +1765,23 @@ select.setting-input {
     align-items: center;
 }
 
-.trash-restore-btn {
+/* Header + row text buttons share one chrome recipe. The Empty Trash
+   variant keeps the same shape but wears the danger family to match the
+   header (it is a destructive action). */
+.trash-restore-btn,
+.trash-empty-btn {
     background: transparent;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    color: var(--accent);
     font-size: 11px;
     padding: 3px 8px;
     cursor: pointer;
     transition: background var(--transition-normal), border-color var(--transition-normal), color var(--transition-normal);
     flex-shrink: 0;
+}
+
+.trash-restore-btn {
+    color: var(--accent);
 }
 
 .trash-restore-btn:hover {
@@ -1870,9 +1790,23 @@ select.setting-input {
     color: var(--accent-hover);
 }
 
+.trash-empty-btn {
+    color: var(--danger);
+    border-color: rgba(var(--danger-rgb), 0.3);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.trash-empty-btn:hover {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
 .trash-delete-btn {
     background: transparent;
-    border: 1px solid rgba(239, 68, 68, 0.3);
+    border: 1px solid rgba(var(--danger-rgb), 0.3);
     border-radius: var(--radius-sm);
     color: var(--danger);
     font-size: 14px;

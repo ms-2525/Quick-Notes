@@ -278,30 +278,7 @@
        the narrow docked strip scrolls sideways instead of clipping. */
 }
 
-/* Bottom bar - DOCKED MODE */
-/* Pill scrollbar for bottom bar in docked mode - only when actually scrolling */
-.app.docked-mode .bottom-bar::-webkit-scrollbar {
-    height: 4px;
-}
-
-.app.docked-mode .bottom-bar::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
-    border-radius: 10px;
-}
-
-.app.docked-mode .bottom-bar::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.25);
-    border-radius: 10px;
-}
-
-.app.docked-mode .bottom-bar::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.45);
-}
-
-.app.docked-mode .bottom-bar::-webkit-scrollbar-thumb:active {
-    background: rgba(255, 255, 255, 0.6);
-}
-
+/* Bottom bar - DOCKED MODE (scrollbar styling comes from .scroll-thin) */
 .app.docked-mode .bottom-bar-left {
     display: flex;
     gap: 2px;

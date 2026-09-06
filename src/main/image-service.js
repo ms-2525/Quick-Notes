@@ -1,6 +1,7 @@
 const path = require('path');
 const fs = require('fs/promises');
 const { isPathInsideDirectory } = require('./image-path-policy.js');
+const { fileExists } = require('./file-utils.js');
 
 const IMAGE_EXTENSION_PATTERN = /\.(png|jpe?g|gif)$/i;
 
@@ -17,10 +18,13 @@ function filePathFromSource(source) {
     }
 }
 
-function createImageService({ imagesDir, contentDirs, openPath, maxImageBytes }) {
+function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath, maxImageBytes, unlinkFile }) {
     const sizeLimit = Number.isFinite(Number(maxImageBytes)) && Number(maxImageBytes) > 0
         ? Number(maxImageBytes)
         : null;
+    // Injectable file remover for tests (same pattern as backup-service's
+    // copyFile option); production uses fs.unlink.
+    const removeFile = unlinkFile || (filePath => fs.unlink(filePath));
 
     async function save(buffer) {
         try {
@@ -60,10 +64,14 @@ function createImageService({ imagesDir, contentDirs, openPath, maxImageBytes })
             let deleted = 0;
             for (const filename of imageFiles) {
                 if (combinedContent.includes(filename)) continue;
-                await fs.unlink(path.join(imagesDir, filename)).catch(error => {
+                // Count only files that were actually removed — a failed unlink
+                // is logged, not counted, so the Settings report stays honest.
+                try {
+                    await removeFile(path.join(imagesDir, filename));
+                    deleted += 1;
+                } catch (error) {
                     console.error('Failed to delete orphaned image:', filename, error);
-                });
-                deleted += 1;
+                }
             }
             return { success: true, deleted, total: imageFiles.length };
         } catch (error) {
@@ -83,7 +91,59 @@ function createImageService({ imagesDir, contentDirs, openPath, maxImageBytes })
         }
     }
 
-    return { cleanup, openExternal, save };
+    // One-time startup migration from the pre-campaign image location
+    // (userData/images) into the notes folder. Skips silently when there is
+    // nothing to do, never throws (a failed migration must not block boot),
+    // and logs each file it could not move so problems stay visible.
+    async function migrateLegacyImages() {
+        if (!legacyImagesDir) return;
+        try {
+            const oldExists = await fileExists(legacyImagesDir);
+            const newExists = await fileExists(imagesDir);
+
+            if (!oldExists) return; // Nothing to migrate
+            if (newExists) {
+                // New folder exists and already has files — don't migrate
+                // to avoid overwriting anything.
+                const newFiles = await fs.readdir(imagesDir);
+                if (newFiles.length > 0) {
+                    return;
+                }
+            }
+
+            console.log('Migrating images from old location to notes/images...');
+            const files = await fs.readdir(legacyImagesDir);
+            let movedCount = 0;
+
+            for (const filename of files) {
+                const oldPath = path.join(legacyImagesDir, filename);
+                const newPath = path.join(imagesDir, filename);
+
+                try {
+                    const stats = await fs.stat(oldPath);
+                    if (stats.isDirectory()) continue;
+
+                    await fs.rename(oldPath, newPath);
+                    movedCount++;
+                } catch (error) {
+                    console.error('Failed to migrate image:', filename, error);
+                }
+            }
+
+            console.log(`Migrated ${movedCount} images to notes/images folder`);
+
+            // Try to remove the old (now empty) folder.
+            try {
+                await fs.rm(legacyImagesDir, { recursive: true, force: true });
+            } catch {
+                // Folder not empty or other error - ignore
+            }
+        } catch (error) {
+            console.error('Failed to migrate images folder:', error);
+        }
+    }
+
+    return { cleanup, openExternal, save, migrateLegacyImages };
 }
 
 module.exports = { createImageService, filePathFromSource };

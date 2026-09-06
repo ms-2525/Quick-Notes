@@ -1,6 +1,7 @@
 /**
  * Settings: pure comparison helpers + panel bindings / live apply controller.
  * Persistence and dock layout side effects are injected by the app.
+ * The Note-recovery (corrupted) list is owned by renderer/corrupted-list.js.
  */
 
 const SETTINGS_COMPARE_KEYS = [
@@ -65,23 +66,6 @@ function formatCleanupImagesResult(result) {
 }
 
 /**
- * Human-readable file size for corrupted recovery rows.
- */
-function formatByteSize(bytes) {
-    const size = Number(bytes);
-    if (!Number.isFinite(size) || size < 0) {
-        return '';
-    }
-    if (size < 1024) {
-        return `${size} B`;
-    }
-    if (size < 1024 * 1024) {
-        return `${(size / 1024).toFixed(1)} KB`;
-    }
-    return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/**
  * Format getBackupStatus API result for the Settings "Last daily backup" line.
  * Returns { text, kind } where kind is 'success' | 'info' | 'error'.
  */
@@ -135,17 +119,11 @@ function createSettingsController({
     hasGetDataPath,
     getBackupStatus,
     hasGetBackupStatus,
-    loadCorruptedNotes,
-    hasLoadCorrupted,
-    restoreCorruptedNote,
-    onCorruptedRestored,
     onUpdateError,
     onOpenDataFolderError,
     onCleanupError,
     onLoadDataPathError,
     onLoadBackupStatusError,
-    onLoadCorruptedError,
-    onRestoreCorruptedError,
 }) {
     function dom() {
         return getDom() || {};
@@ -452,118 +430,6 @@ function createSettingsController({
         }
     }
 
-    function renderCorruptedList(entries) {
-        const d = dom();
-        if (!d.corruptedList) {
-            return;
-        }
-
-        d.corruptedList.innerHTML = '';
-        const list = Array.isArray(entries) ? entries : [];
-
-        if (list.length === 0) {
-            const empty = document.createElement('div');
-            empty.className = 'corrupted-empty';
-            empty.textContent = 'No corrupted notes';
-            d.corruptedList.appendChild(empty);
-            return;
-        }
-
-        const fragment = document.createDocumentFragment();
-        list.forEach(entry => {
-            const row = document.createElement('div');
-            row.className = 'corrupted-item';
-            row.dataset.filename = entry.filename || '';
-
-            const meta = document.createElement('div');
-            meta.className = 'corrupted-item-meta';
-
-            const name = document.createElement('div');
-            name.className = 'corrupted-item-name';
-            name.textContent = entry.filename || 'Unknown file';
-            name.title = entry.filename || '';
-
-            const detail = document.createElement('div');
-            detail.className = 'corrupted-item-detail';
-            const sizeText = formatByteSize(entry.size);
-            const recoverable = entry.recovered !== false;
-            detail.textContent = [
-                sizeText,
-                recoverable ? 'Can restore' : (entry.error || 'Cannot restore'),
-            ].filter(Boolean).join(' · ');
-
-            meta.appendChild(name);
-            meta.appendChild(detail);
-
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'setting-btn';
-            button.dataset.corruptedAction = 'restore';
-            button.textContent = 'Restore';
-            button.disabled = !recoverable || !entry.filename;
-            button.title = recoverable
-                ? 'Restore this note into your notes list'
-                : 'This file cannot be restored automatically';
-
-            row.appendChild(meta);
-            row.appendChild(button);
-            fragment.appendChild(row);
-        });
-        d.corruptedList.appendChild(fragment);
-    }
-
-    async function loadCorruptedList() {
-        const d = dom();
-        if (!d.corruptedList) {
-            return;
-        }
-
-        try {
-            if (!hasLoadCorrupted?.()) {
-                d.corruptedList.innerHTML = '';
-                const empty = document.createElement('div');
-                empty.className = 'corrupted-empty';
-                empty.textContent = 'Recovery unavailable (app bridge not loaded)';
-                d.corruptedList.appendChild(empty);
-                return;
-            }
-
-            const entries = await loadCorruptedNotes();
-            renderCorruptedList(entries);
-        } catch (error) {
-            onLoadCorruptedError?.(error);
-            d.corruptedList.innerHTML = '';
-            const empty = document.createElement('div');
-            empty.className = 'corrupted-empty';
-            empty.textContent = 'Could not load corrupted notes list';
-            d.corruptedList.appendChild(empty);
-        }
-    }
-
-    async function handleRestoreCorrupted(filename, button) {
-        if (!filename || !restoreCorruptedNote) {
-            return;
-        }
-        if (button) {
-            button.disabled = true;
-            button.textContent = 'Restoring...';
-        }
-        try {
-            const result = await restoreCorruptedNote(filename);
-            if (!result?.success) {
-                throw new Error(result?.error || 'Restore failed');
-            }
-            await onCorruptedRestored?.(result);
-            await loadCorruptedList();
-        } catch (error) {
-            onRestoreCorruptedError?.(error);
-            if (button) {
-                button.disabled = false;
-                button.textContent = 'Restore';
-            }
-        }
-    }
-
     function bindEvents(on) {
         const d = dom();
 
@@ -711,21 +577,6 @@ function createSettingsController({
                 nudgeNumberSetting(d.defaultHeightInput, -10, 'defaultWindowHeight');
             });
         }
-
-        if (d.corruptedList) {
-            on(d.corruptedList, 'click', event => {
-                const button = event.target.closest('[data-corrupted-action="restore"]');
-                if (!button || !d.corruptedList.contains(button)) {
-                    return;
-                }
-                const row = button.closest('.corrupted-item');
-                const filename = row?.dataset?.filename;
-                if (!filename) {
-                    return;
-                }
-                void handleRestoreCorrupted(filename, button);
-            });
-        }
     }
 
     return {
@@ -733,7 +584,6 @@ function createSettingsController({
         applyToUi,
         bindEvents,
         loadBackupStatus,
-        loadCorruptedList,
         loadDataLocation,
         nudgeDefaultFontSize,
         nudgeNumberSetting,
@@ -746,7 +596,6 @@ module.exports = {
     SETTINGS_COMPARE_KEYS,
     createSettingsController,
     formatBackupStatus,
-    formatByteSize,
     formatCleanupImagesResult,
     pickSettings,
     settingsHaveChanges,

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createDockService } = require('../src/main/dock-service.js');
 
-test('dock service initializes floating defaults from settings', () => {
+test('dock service starts floating with a runtime-flags-only dock state', () => {
     const service = createDockService({
         getMainWindow: () => null,
         getSettings: () => ({
@@ -20,17 +20,14 @@ test('dock service initializes floating defaults from settings', () => {
         onCaptureProtection: () => {},
     });
 
-    service.syncDockStateDefaults({
-        dockSide: 'left',
-        dockWidth: 400,
-        floatingAlwaysOnTop: false,
-    });
-
     const dockState = service.getDockState();
-    assert.equal(dockState.dockSide, 'left');
-    assert.equal(dockState.dockWidth, 400);
-    assert.equal(dockState.floatingAlwaysOnTop, false);
+    // Runtime flags only: side/width/pin live in settings and are composed
+    // at the IPC boundary — the bag must not grow a second settings copy.
     assert.equal(dockState.isDocked, false);
+    assert.equal(dockState.captureProtectionEnabled, false);
+    assert.equal('dockSide' in dockState, false);
+    assert.equal('dockWidth' in dockState, false);
+    assert.equal('floatingAlwaysOnTop' in dockState, false);
     assert.equal(service.isAppBarRegistered(), false);
     assert.equal(service.shouldSuppressWorkAreaEvents(), false);
 });

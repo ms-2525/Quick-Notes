@@ -20,11 +20,11 @@ function createDockService({
     let appBarRegistered = false;
     let appBarDisplayId = null;
     let suppressWorkAreaEventsUntil = 0;
+    // Runtime dock flags only. Dock geometry/pin (dockSide, dockWidth,
+    // floatingAlwaysOnTop) live in settings and are composed into the
+    // renderer-facing state at the IPC boundary — no second copy here.
     const dockState = {
         isDocked: false,
-        dockSide: 'right',
-        dockWidth: 320,
-        floatingAlwaysOnTop: true,
         captureProtectionEnabled: false,
     };
 
@@ -188,8 +188,6 @@ function createDockService({
 
             if (approvedBounds) {
                 dockState.isDocked = true;
-                dockState.dockSide = side;
-                dockState.dockWidth = dockWidth;
                 appBarDisplayId = display.id;
 
                 mainWindow.setMinimumSize(
@@ -251,8 +249,8 @@ function createDockService({
             onCaptureProtection?.();
 
             const display = screenApi.getDisplayMatching(mainWindow.getBounds());
-            const minWidth = constants.MIN_FLOATING_WIDTH || 240;
-            const minHeight = constants.MIN_FLOATING_HEIGHT || 320;
+            const minWidth = constants.MIN_FLOATING_WIDTH;
+            const minHeight = constants.MIN_FLOATING_HEIGHT;
             const bounds = getFloatingBounds(display.workArea, currentSettings, constants);
             console.log(
                 `Undocking: setting size to ${bounds.width}x${bounds.height} (min: ${minWidth}x${minHeight})`
@@ -290,8 +288,6 @@ function createDockService({
             : await registerAppBar(side, width, display);
         if (!approvedBounds) return false;
 
-        dockState.dockSide = side;
-        dockState.dockWidth = width;
         appBarDisplayId = display.id;
         applyApprovedAppBarBounds(approvedBounds, display);
         return true;
@@ -309,15 +305,6 @@ function createDockService({
         return dockState;
     }
 
-    function syncDockStateDefaults(settings) {
-        dockState.dockSide = settings.dockSide || dockState.dockSide;
-        dockState.dockWidth = settings.dockWidth || dockState.dockWidth;
-        dockState.floatingAlwaysOnTop =
-            settings.floatingAlwaysOnTop !== undefined
-                ? settings.floatingAlwaysOnTop
-                : dockState.floatingAlwaysOnTop;
-    }
-
     return {
         dockState,
         exitDockMode,
@@ -327,7 +314,6 @@ function createDockService({
         repositionDockedAppBar,
         runDockAttempt,
         shouldSuppressWorkAreaEvents,
-        syncDockStateDefaults,
     };
 }
 

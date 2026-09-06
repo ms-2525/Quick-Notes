@@ -6,8 +6,8 @@ function clampDockWidth(value, constants) {
 }
 
 function getFloatingBounds(workArea, settings, constants) {
-    const minimumWidth = constants.MIN_FLOATING_WIDTH || 240;
-    const minimumHeight = constants.MIN_FLOATING_HEIGHT || 320;
+    const minimumWidth = constants.MIN_FLOATING_WIDTH;
+    const minimumHeight = constants.MIN_FLOATING_HEIGHT;
     const width = Math.min(
         Math.max(settings.defaultWindowWidth || constants.FLOATING_WIDTH, minimumWidth),
         workArea.width

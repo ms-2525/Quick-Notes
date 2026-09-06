@@ -55,6 +55,26 @@ test('note repository supports save, rename, trash, restore and permanent delete
     assert.deepEqual(await fs.readdir(fixture.trashDir), []);
 });
 
+test('emptyTrash removes every trash file and reports the count', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    // Two trash files plus one non-html file that must survive the sweep.
+    await fs.writeFile(path.join(fixture.trashDir, 'One.html'), '<p>one</p>');
+    await fs.writeFile(path.join(fixture.trashDir, 'Two.html'), '<p>two</p>');
+    await fs.writeFile(path.join(fixture.trashDir, 'keep-me.txt'), 'not a note');
+
+    const first = await fixture.repository.emptyTrash();
+    assert.equal(first.success, true);
+    assert.equal(first.count, 2);
+    assert.deepEqual(await fs.readdir(fixture.trashDir), ['keep-me.txt']);
+
+    // Emptying an already-empty trash succeeds with zero deletions.
+    const second = await fixture.repository.emptyTrash();
+    assert.equal(second.success, true);
+    assert.equal(second.count, 0);
+});
+
 test('safeCorruptedBasename only accepts plain .html basenames', () => {
     assert.equal(safeCorruptedBasename('broken.html'), 'broken.html');
     assert.equal(safeCorruptedBasename('../secret.html'), 'secret.html');

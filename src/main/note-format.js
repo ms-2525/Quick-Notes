@@ -1,3 +1,5 @@
+const { CONSTANTS } = require('../constants.js');
+
 function escapeHtml(text) {
     if (!text) return '';
     return text
@@ -51,7 +53,7 @@ function createNoteHtml(note) {
     const pinned = note.pinned ? 'true' : 'false';
     const createdAt = escapeHtml(note.createdAt || new Date().toISOString());
     const updatedAt = escapeHtml(note.updatedAt || new Date().toISOString());
-    const tags = escapeHtml((note.tags || []).slice(0, 3).join(','));
+    const tags = escapeHtml((note.tags || []).slice(0, CONSTANTS.MAX_TAGS_PER_NOTE).join(','));
 
     return `<!DOCTYPE html>
 <html lang="en">

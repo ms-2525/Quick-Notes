@@ -8,7 +8,6 @@ const {
     limitTags,
     resolveNoteTags,
     sanitizeTagName,
-    seedNoteTagsMap,
     toggleTagMembership,
 } = require('../src/renderer/tags.js');
 
@@ -31,15 +30,22 @@ test('extractTagsFromContent finds hashtags and caps at max', () => {
     assert.deepEqual(extractTagsFromContent('', 3), []);
 });
 
-test('resolveNoteTags prefers stored tags over content', () => {
-    const noteTags = { 1: ['stored'] };
+test('resolveNoteTags reads tags off the note, with content fallback', () => {
+    // note.tags is the single source of truth — there is no parallel map.
+    const note = { id: 1, tags: ['stored'], content: '<p>#content</p>' };
+    assert.deepEqual(resolveNoteTags(note, 3), ['stored']);
+
+    // No stored tags: fall back to hashtags in the content.
+    assert.deepEqual(resolveNoteTags({ id: 2, tags: [], content: '<p>#content</p>' }, 3), ['content']);
+    assert.deepEqual(resolveNoteTags({ id: 3, content: '<p>#content</p>' }, 3), ['content']);
+    assert.deepEqual(resolveNoteTags(null, 3), []);
+});
+
+test('resolveNoteTags caps oversized stored tags on read', () => {
+    // A hand-edited file can carry more than the max; reads converge to the rule.
     assert.deepEqual(
-        resolveNoteTags(noteTags, 1, '<p>#content</p>', 3),
-        ['stored']
-    );
-    assert.deepEqual(
-        resolveNoteTags(noteTags, 2, '<p>#content</p>', 3),
-        ['content']
+        resolveNoteTags({ id: 4, tags: ['a', 'b', 'c', 'd'], content: '' }, 3),
+        ['a', 'b', 'c']
     );
 });
 
@@ -66,26 +72,15 @@ test('addTagToList sanitises and reports reasons', () => {
     assert.equal(addTagToList(['a'], '!!!', 3).reason, 'empty');
 });
 
-test('collectAllTags merges stored and content tags for active notes only', () => {
+test('collectAllTags merges note tags and content tags for active notes only', () => {
     const notes = [
-        { id: 1, content: '<p>#frombody</p>', deletedAt: null },
-        { id: 2, content: '', deletedAt: null },
-        { id: 3, content: '<p>#gone</p>', deletedAt: '2020-01-01' },
+        { id: 1, tags: [], content: '<p>#frombody</p>', deletedAt: null },
+        { id: 2, tags: ['stored'], content: '', deletedAt: null },
+        { id: 3, tags: ['trashed'], content: '<p>#gone</p>', deletedAt: '2020-01-01' },
     ];
-    const noteTags = {
-        2: ['stored'],
-        3: ['trashed'],
-    };
     assert.deepEqual(
-        collectAllTags(notes, noteTags, note => Boolean(note.deletedAt), 3),
+        collectAllTags(notes, note => Boolean(note.deletedAt), 3),
         ['frombody', 'stored']
-    );
-});
-
-test('seedNoteTagsMap limits to max tags', () => {
-    assert.deepEqual(
-        seedNoteTagsMap([{ id: 9, tags: ['a', 'b', 'c', 'd'] }], 3),
-        { 9: ['a', 'b', 'c'] }
     );
 });
 
@@ -93,8 +88,7 @@ test('limitTags dedupes and caps', () => {
     assert.deepEqual(limitTags(['A', 'a', 'b', 'c', 'd'], 3), ['a', 'b', 'c']);
 });
 
-test('createTagsController persists through markDirtyAndFlush not a side path', async () => {
-    const noteTags = {};
+test('createTagsController persists tags on the note through markDirtyAndFlush', async () => {
     let selectedTag = null;
     const note = { id: 42, tags: [], content: '', updatedAt: 'old' };
     const flushCalls = [];
@@ -103,10 +97,6 @@ test('createTagsController persists through markDirtyAndFlush not a side path', 
         maxTags: 3,
         escapeHtml: text => String(text),
         getDom: () => ({}),
-        getNoteTags: () => noteTags,
-        setNoteTagList: (id, tags) => {
-            noteTags[id] = tags;
-        },
         getSelectedTag: () => selectedTag,
         setSelectedTag: tag => {
             selectedTag = tag;
@@ -126,8 +116,10 @@ test('createTagsController persists through markDirtyAndFlush not a side path', 
     });
 
     await controller.toggleTagForCurrentNote('work');
-    assert.deepEqual(noteTags[42], ['work']);
+
+    // The tag lands on the note object itself — no parallel map exists.
     assert.deepEqual(note.tags, ['work']);
+    assert.deepEqual(controller.resolveTags(note), ['work']);
     assert.deepEqual(flushCalls, [42]);
     assert.notEqual(note.updatedAt, 'old');
 });

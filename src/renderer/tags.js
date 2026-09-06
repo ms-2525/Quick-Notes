@@ -54,30 +54,24 @@ function extractTagsFromContent(content, maxTags) {
 }
 
 /**
- * Prefer stored tags for the note; fall back to content hashtags.
+ * Prefer the tags stored on the note; fall back to content hashtags.
+ * `note.tags` is the single source of truth — there is no parallel map.
  */
-function resolveNoteTags(noteTags, noteId, content, maxTags) {
-    if (noteId != null && noteTags && noteTags[noteId]) {
-        return limitTags(noteTags[noteId], maxTags);
+function resolveNoteTags(note, maxTags) {
+    if (Array.isArray(note?.tags) && note.tags.length > 0) {
+        return limitTags(note.tags, maxTags);
     }
-    return extractTagsFromContent(content, maxTags);
+    return extractTagsFromContent(note?.content, maxTags);
 }
 
-function collectAllTags(notes, noteTags, isNoteDeleted, maxTags) {
+function collectAllTags(notes, isNoteDeleted, maxTags) {
     const tagSet = new Set();
-    const activeNotes = (notes || []).filter(note => !isNoteDeleted(note));
-
-    Object.entries(noteTags || {}).forEach(([noteId, tags]) => {
-        const note = activeNotes.find(n => n.id === Number.parseInt(noteId, 10));
-        if (!note) {
-            return;
-        }
-        limitTags(tags, maxTags).forEach(tag => tagSet.add(tag));
-    });
-
-    activeNotes.forEach(note => {
-        extractTagsFromContent(note.content, maxTags).forEach(tag => tagSet.add(tag));
-    });
+    (notes || [])
+        .filter(note => !isNoteDeleted(note))
+        .forEach(note => {
+            limitTags(note?.tags, maxTags).forEach(tag => tagSet.add(tag));
+            extractTagsFromContent(note?.content, maxTags).forEach(tag => tagSet.add(tag));
+        });
 
     return Array.from(tagSet).sort();
 }
@@ -122,16 +116,6 @@ function addTagToList(currentTags, tag, maxTags) {
     return { tags: [...tags, clean], changed: true };
 }
 
-function seedNoteTagsMap(notes, maxTags) {
-    const map = {};
-    (notes || []).forEach(note => {
-        if (note?.tags && note.tags.length > 0) {
-            map[note.id] = limitTags(note.tags, maxTags);
-        }
-    });
-    return map;
-}
-
 /**
  * UI + mutation controller. Keeps tag DOM and rules out of the main orchestrator.
  */
@@ -139,8 +123,6 @@ function createTagsController({
     maxTags,
     escapeHtml,
     getDom,
-    getNoteTags,
-    setNoteTagList,
     getSelectedTag,
     setSelectedTag,
     getCurrentNote,
@@ -156,19 +138,7 @@ function createTagsController({
     }
 
     function resolveTags(note) {
-        if (!note) {
-            return [];
-        }
-        return resolveNoteTags(getNoteTags(), note.id, note.content, maxTags);
-    }
-
-    function hydrateFromNotes(notes) {
-        const seeded = seedNoteTagsMap(notes, maxTags);
-        const current = getNoteTags();
-        Object.keys(current).forEach(key => {
-            delete current[key];
-        });
-        Object.assign(current, seeded);
+        return note ? resolveNoteTags(note, maxTags) : [];
     }
 
     function updateSelectedTagsMini(tags) {
@@ -188,9 +158,10 @@ function createTagsController({
         d.selectedTagsDisplay.innerHTML = dotsHtml + countHtml;
 
         if (d.tagSelectorBtn && !getSelectedTag()) {
-            d.tagSelectorBtn.title = list.length > 0
+            // Shared tooltip (data-tooltip), like every bottom-bar button.
+            d.tagSelectorBtn.dataset.tooltip = list.length > 0
                 ? `Tags: ${list.map(t => `#${t}`).join(', ')}`
-                : 'Add tags (max 3)';
+                : `Add tags (max ${maxTags})`;
         }
     }
 
@@ -202,11 +173,11 @@ function createTagsController({
         const selected = getSelectedTag();
         d.tagSelectorBtn.classList.toggle('filter-active', !!selected);
         if (selected) {
-            d.tagSelectorBtn.title = `Filter: #${selected} (click to manage tags)`;
+            // Shared tooltip (data-tooltip), like every bottom-bar button.
+            d.tagSelectorBtn.dataset.tooltip = `Filter: #${selected} (click to manage tags)`;
         } else {
             const current = getCurrentNote();
-            const tags = current ? (getNoteTags()[current.id] || []) : [];
-            updateSelectedTagsMini(tags);
+            updateSelectedTagsMini(current ? resolveTags(current) : []);
         }
     }
 
@@ -255,7 +226,7 @@ function createTagsController({
             });
 
             d.tagSelectorDropdown.style.cssText =
-                `position:absolute;left:${left}px;top:${top}px;width:${popupWidth}px;max-height:${popupHeight}px;z-index:99999;`;
+                `position:absolute;left:${left}px;top:${top}px;width:${popupWidth}px;max-height:${popupHeight}px;`;
             d.tagSelectorDropdown.hidden = false;
         } else {
             d.tagSelectorDropdown.hidden = true;
@@ -274,7 +245,7 @@ function createTagsController({
             return;
         }
 
-        const tags = collectAllTags(getNotes(), getNoteTags(), isNoteDeleted, maxTags);
+        const tags = collectAllTags(getNotes(), isNoteDeleted, maxTags);
         const selected = getSelectedTag();
         const fragment = document.createDocumentFragment();
 
@@ -293,7 +264,8 @@ function createTagsController({
                     item.classList.add('active');
                 }
                 item.innerHTML = `<span>#${escapeHtml(tag)}</span>${selected === tag ? '✓' : ''}`;
-                item.addEventListener('click', () => selectTag(tag));
+                item.dataset.tagAction = 'select';
+                item.dataset.tag = tag;
                 fragment.appendChild(item);
             });
 
@@ -301,7 +273,7 @@ function createTagsController({
                 const clear = document.createElement('div');
                 clear.className = 'tag-filter-item tag-filter-clear';
                 clear.textContent = 'Clear filter';
-                clear.addEventListener('click', () => selectTag(null));
+                clear.dataset.tagAction = 'clear';
                 fragment.appendChild(clear);
             }
         }
@@ -324,8 +296,8 @@ function createTagsController({
             return;
         }
 
-        const selectedTags = getNoteTags()[current.id] || [];
-        const allTags = collectAllTags(getNotes(), getNoteTags(), isNoteDeleted, maxTags);
+        const selectedTags = resolveTags(current);
+        const allTags = collectAllTags(getNotes(), isNoteDeleted, maxTags);
 
         d.tagCount.textContent = `${selectedTags.length}/${maxTags}`;
         d.tagCount.classList.toggle('at-limit', selectedTags.length >= maxTags);
@@ -353,9 +325,8 @@ function createTagsController({
                 ${isSelected ? '<span class="checkmark">✓</span>' : ''}
             `;
 
-                item.addEventListener('click', () => {
-                    void toggleTagForCurrentNote(tag);
-                });
+                item.dataset.tagAction = 'toggle';
+                item.dataset.tag = tag;
                 fragment.appendChild(item);
             });
         }
@@ -390,7 +361,6 @@ function createTagsController({
             return false;
         }
 
-        setNoteTagList(current.id, nextTags);
         current.tags = nextTags;
         current.updatedAt = new Date().toISOString();
 
@@ -416,8 +386,7 @@ function createTagsController({
             return;
         }
 
-        const currentTags = getNoteTags()[current.id] || [];
-        const { tags, changed } = toggleTagMembership(currentTags, tag, maxTags);
+        const { tags, changed } = toggleTagMembership(resolveTags(current), tag, maxTags);
         if (!changed) {
             return;
         }
@@ -437,8 +406,7 @@ function createTagsController({
             return;
         }
 
-        const currentTags = getNoteTags()[current.id] || [];
-        const { tags, changed, reason } = addTagToList(currentTags, raw, maxTags);
+        const { tags, changed, reason } = addTagToList(resolveTags(current), raw, maxTags);
 
         if (!changed) {
             if (reason === 'at-limit' || reason === 'duplicate') {
@@ -527,6 +495,29 @@ function createTagsController({
                 }
             });
         }
+
+        // The "max N" copy is written from the runtime constant so the UI can
+        // never disagree with CONSTANTS.MAX_TAGS_PER_NOTE.
+        if (d.tagSelectorDropdown) {
+            const label = d.tagSelectorDropdown.querySelector('.tag-selector-header span');
+            if (label) label.textContent = `Tags (max ${maxTags})`;
+        }
+        if (d.tagCount) d.tagCount.textContent = `0/${maxTags}`;
+
+        // One delegated listener per dynamic list (same pattern as the
+        // notes-list data-note-action rows). Chips carry data-tag-action /
+        // data-tag, set at render time; the containers never re-bind.
+        on(d.tagFilterDropdown, 'click', e => {
+            const item = e.target?.closest?.('[data-tag-action]');
+            if (!item) return;
+            selectTag(item.dataset.tagAction === 'clear' ? null : item.dataset.tag);
+        });
+        on(d.tagSelectorList, 'click', e => {
+            const item = e.target?.closest?.('[data-tag-action="toggle"]');
+            if (item?.dataset.tag) {
+                void toggleTagForCurrentNote(item.dataset.tag);
+            }
+        });
     }
 
     return {
@@ -534,7 +525,6 @@ function createTagsController({
         createNewTagFromInput,
         getSelectedTag,
         handleOutsideClick,
-        hydrateFromNotes,
         isSelectorOpen,
         renderSelector,
         resolveTags,
@@ -555,6 +545,5 @@ module.exports = {
     limitTags,
     resolveNoteTags,
     sanitizeTagName,
-    seedNoteTagsMap,
     toggleTagMembership,
 };

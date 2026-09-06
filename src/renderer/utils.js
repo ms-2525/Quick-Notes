@@ -81,10 +81,11 @@ function normalizeNoteRecord(note, index = 0, now = new Date().toISOString()) {
     const id = Number.isFinite(Number(note?.id))
         ? Number(note.id)
         : Date.now() + index;
+    // Tag hygiene only — the max-tags RULE lives at the tags boundary
+    // (limitTags with CONSTANTS.MAX_TAGS_PER_NOTE) and in note-format.
     const tags = safeArray(note?.tags)
         .map(tag => safeString(tag).trim())
-        .filter(Boolean)
-        .slice(0, 3); // keep aligned with CONSTANTS.MAX_TAGS_PER_NOTE
+        .filter(Boolean);
 
     return {
         id,

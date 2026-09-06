@@ -42,14 +42,6 @@ function stripHtmlToText(html) {
         .trim();
 }
 
-function buildNotePreviewText(note, maxLength = 80) {
-    const text = stripHtmlToText(note?.content || '');
-    if (text.length <= maxLength) {
-        return text;
-    }
-    return `${text.slice(0, maxLength).trim()}…`;
-}
-
 const OPEN_NOTE_ICON_SVG =
     '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M14 3h7v7h-2V6.41l-9.29 9.3-1.42-1.42 9.3-9.29H14V3zM5 13v6h14v-6h2v6c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2v-6h2z"/></svg>';
 
@@ -256,7 +248,6 @@ function createNotesListController({
 
 module.exports = {
     buildNoteListItem,
-    buildNotePreviewText,
     createNotesListController,
     filterNotesForList,
     normalizeSearchQuery,

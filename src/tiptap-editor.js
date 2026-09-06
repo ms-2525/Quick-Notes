@@ -14,17 +14,24 @@ import Typography from '@tiptap/extension-typography';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import { TableKit } from '@tiptap/extension-table';
-import { matchMarkdownSpaceShortcut } from './editor/markdown-shortcuts.js';
+import {
+    MARKDOWN_SHORTCUTS,
+    matchMarkdownSpaceShortcut,
+} from './editor/markdown-shortcuts.js';
 import {
     buildTableHtmlFromPlainText,
     looksLikeSpreadsheetPlainText,
-    normalizeClipboardText,
-    parseSpreadsheetPlainText,
 } from './editor/spreadsheet-paste.js';
+// Excel HTML sanitize/fit helpers — the tested sibling of spreadsheet-paste.js.
+// This adapter only orchestrates paste order: TSV grid first → sanitized
+// HTML second → raw HTML last resort.
+import { sanitizePastedTableHtml } from './editor/excel-table-html.js';
 import {
     typewriterScrollDelta,
     typewriterTailPadding,
 } from './editor/typewriter-scroll.js';
+// Empty-note HTML rule — shared single source with the renderer (app.js).
+import { normalizeEmptyHtml } from './renderer/note-text.js';
 
 /**
  * Single source of truth for turning a typed markdown prefix into a block.
@@ -68,62 +75,31 @@ function applyMarkdownShortcutConversion(chain, shortcut) {
 const QuickNotesInputRules = Extension.create({
     name: 'quickNotesInputRules',
 
+    // ONE source of truth: these rules are BUILT from MARKDOWN_SHORTCUTS —
+    // the same table the Space-keydown path (handleSpaceShortcut) uses.
+    // Do not hardcode a second copy of the regexes here.
     addInputRules() {
-        return [
-            new InputRule({
-                find: /^[-*]\s$/,
-                handler: ({ range, chain }) => {
-                    applyMarkdownShortcutConversion(
-                        chain().deleteRange(range),
-                        { id: 'bulletList' }
-                    ).run();
-                },
-            }),
-            new InputRule({
-                find: /^(\d+)\.\s$/,
-                handler: ({ range, match, chain }) => {
-                    applyMarkdownShortcutConversion(
-                        chain().deleteRange(range),
-                        { id: 'orderedList', match }
-                    ).run();
-                },
-            }),
-            new InputRule({
-                find: /^\[( |x|X)?\]\s$/,
-                handler: ({ range, match, chain }) => {
-                    applyMarkdownShortcutConversion(
-                        chain().deleteRange(range),
-                        { id: 'taskList', match }
-                    ).run();
-                },
-            }),
-            new InputRule({
-                find: /^(?:---|—-)\s$/,
-                handler: ({ state, range, chain }) => {
-                    // Inside list items the dashes stay literal text — a
-                    // divider inside a bullet renders as a stray line under
-                    // a bullet dot. A plain no-op is safe here (nothing else
-                    // converts it: QuickNotesHorizontalRule has no input
-                    // rules — see its comment).
-                    if (isInsideListItem(state.selection.$from)) {
+        return MARKDOWN_SHORTCUTS.map(
+            shortcut => new InputRule({
+                find: shortcut.inputRule,
+                handler: ({ state, range, match, chain }) => {
+                    // A divider inside a list item renders as a stray line
+                    // under a bullet dot — inside lists the dashes stay
+                    // literal text. Same guard as the Space path in
+                    // handleSpaceShortcut.
+                    if (
+                        shortcut.id === 'horizontalRule' &&
+                        isInsideListItem(state.selection.$from)
+                    ) {
                         return;
                     }
                     applyMarkdownShortcutConversion(
                         chain().deleteRange(range),
-                        { id: 'horizontalRule' }
+                        { id: shortcut.id, match }
                     ).run();
                 },
-            }),
-            new InputRule({
-                find: /^(#{1,4})\s$/,
-                handler: ({ range, match, chain }) => {
-                    applyMarkdownShortcutConversion(
-                        chain().deleteRange(range),
-                        { id: 'heading', match }
-                    ).run();
-                },
-            }),
-        ];
+            })
+        );
     },
 });
 
@@ -216,21 +192,7 @@ function isInsideListItem($position) {
     return false;
 }
 
-function normalizeEmptyHtml(html) {
-    const normalized = (html || '').replace(/\s+/g, '').toLowerCase();
-    if (
-        normalized === '' ||
-        normalized === '<p></p>' ||
-        normalized === '<p><br></p>' ||
-        normalized === '<div><br></div>' ||
-        normalized === '<br>' ||
-        normalized === '<br/>'
-    ) {
-        return '';
-    }
-
-    return html;
-}
+// normalizeEmptyHtml lives in renderer/note-text.js (shared with app.js).
 
 // Module-level so the editor wrapper can clear fold state when the app
 // swaps note content (setContent / clear). Without this, a heading folded
@@ -391,14 +353,6 @@ function handleSpaceShortcut(editor, view, event) {
     return true;
 }
 
-/**
- * Excel paste strategy:
- * - text/plain (TSV) is the real selection (rows/cols, including intentional blanks).
- * - text/html often adds a phantom trailing column, spacer rows, images, etc.
- * Prefer rebuilding the table from TSV when it looks like a spreadsheet grid.
- */
-const EXCEL_NOISE_MEDIA_SELECTOR = 'img, image, picture, object, embed, canvas, svg, v\\:shape, v\\:group, v\\:rect, v\\:imagedata';
-
 function tryInsertTableHtml(editor, html) {
     if (!html) return false;
     try {
@@ -406,258 +360,6 @@ function tryInsertTableHtml(editor, html) {
     } catch (error) {
         console.warn('Table insert failed:', error);
         return false;
-    }
-}
-
-function cellLooksEmpty(cell) {
-    const clone = cell.cloneNode(true);
-    if (clone.querySelectorAll) {
-        clone.querySelectorAll(EXCEL_NOISE_MEDIA_SELECTOR).forEach((node) => node.remove());
-    }
-    return normalizeClipboardText(clone.textContent).length === 0;
-}
-
-function rowLooksEmpty(row) {
-    const cells = getDirectRowCells(row);
-    if (cells.length === 0) return true;
-    return cells.every(cellLooksEmpty);
-}
-
-function getDirectRowCells(row) {
-    return Array.from(row.children).filter((el) => /^(TD|TH)$/i.test(el.tagName));
-}
-
-function getTableRows(table) {
-    // Prefer section-scoped rows; fall back to all tr.
-    const sectionRows = table.querySelectorAll(':scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr, :scope > tr');
-    if (sectionRows.length > 0) return Array.from(sectionRows);
-    return Array.from(table.querySelectorAll('tr'));
-}
-
-function rowHasZeroHeight(row) {
-    const heightAttr = (row.getAttribute('height') || '').trim().toLowerCase();
-    if (heightAttr === '0' || heightAttr === '0pt' || heightAttr === '0px') return true;
-
-    const style = (row.getAttribute('style') || '').toLowerCase();
-    if (/display\s*:\s*none/.test(style)) return true;
-    if (/visibility\s*:\s*hidden/.test(style)) return true;
-    if (/height\s*:\s*0(\.\d+)?(pt|px|%)?/.test(style)) return true;
-    if (/mso-height-source\s*:\s*userset/.test(style) && /height\s*:\s*0/.test(style)) return true;
-
-    return false;
-}
-
-function removeExcelMedia(root) {
-    root.querySelectorAll(EXCEL_NOISE_MEDIA_SELECTOR).forEach((node) => node.remove());
-    root.querySelectorAll('a').forEach((anchor) => {
-        if (cellLooksEmpty(anchor) && !anchor.querySelector('table')) anchor.remove();
-    });
-}
-
-function simplifyExcelCell(cell) {
-    removeExcelMedia(cell);
-
-    cell.querySelectorAll('p, span, font, div').forEach((node) => {
-        if (cellLooksEmpty(node) && node !== cell && !node.querySelector('table')) {
-            node.remove();
-        }
-    });
-
-    const meaningful = Array.from(cell.childNodes).filter((node) => {
-        if (node.nodeType === Node.TEXT_NODE) return normalizeClipboardText(node.textContent).length > 0;
-        if (node.nodeType === Node.ELEMENT_NODE) {
-            const el = /** @type {Element} */ (node);
-            if (el.tagName === 'BR') return false;
-            return !cellLooksEmpty(el) || Boolean(el.querySelector('table'));
-        }
-        return false;
-    });
-
-    if (meaningful.length === 1 && meaningful[0].nodeType === Node.ELEMENT_NODE) {
-        const only = /** @type {Element} */ (meaningful[0]);
-        if (/^(P|DIV|SPAN|FONT)$/i.test(only.tagName)) {
-            cell.innerHTML = only.innerHTML;
-        }
-    }
-
-    if (cellLooksEmpty(cell) && !cell.querySelector('table')) {
-        // Keep a paragraph so TipTap's block+ cell schema stays valid.
-        cell.innerHTML = '<p></p>';
-    }
-}
-
-function countLeadingEmptyRows(rows) {
-    let count = 0;
-    for (const row of rows) {
-        if (!rowLooksEmpty(row)) break;
-        count += 1;
-    }
-    return count;
-}
-
-function countTrailingEmptyRows(rows) {
-    let count = 0;
-    for (let i = rows.length - 1; i >= 0; i -= 1) {
-        if (!rowLooksEmpty(rows[i])) break;
-        count += 1;
-    }
-    return count;
-}
-
-function countLeadingEmptyPlainRows(matrix) {
-    let count = 0;
-    for (const row of matrix) {
-        if (row.some((cell) => normalizeClipboardText(cell).length > 0)) break;
-        count += 1;
-    }
-    return count;
-}
-
-function countTrailingEmptyPlainRows(matrix) {
-    let count = 0;
-    for (let i = matrix.length - 1; i >= 0; i -= 1) {
-        if (matrix[i].some((cell) => normalizeClipboardText(cell).length > 0)) break;
-        count += 1;
-    }
-    return count;
-}
-
-/**
- * Align HTML table geometry to text/plain dimensions (keeps intentional blanks,
- * drops Excel phantom trailing columns / extra spacer rows).
- */
-function fitTableToPlainDimensions(table, plainDims) {
-    if (!plainDims) return;
-
-    // Trim extra columns from the right (Excel's common phantom column).
-    getTableRows(table).forEach((row) => {
-        const cells = getDirectRowCells(row);
-        while (cells.length > plainDims.cols) {
-            const last = cells.pop();
-            last?.remove();
-        }
-    });
-
-    // Drop zero-height spacer rows first (never intentional selection content).
-    getTableRows(table).forEach((row) => {
-        if (rowHasZeroHeight(row)) row.remove();
-    });
-
-    let rows = getTableRows(table);
-    if (rows.length <= plainDims.rows) return;
-
-    const plainLeading = countLeadingEmptyPlainRows(plainDims.matrix);
-    const plainTrailing = countTrailingEmptyPlainRows(plainDims.matrix);
-
-    // Remove excess leading empty rows beyond what plain text says.
-    let htmlLeading = countLeadingEmptyRows(rows);
-    while (rows.length > plainDims.rows && htmlLeading > plainLeading) {
-        rows[0].remove();
-        rows = getTableRows(table);
-        htmlLeading = countLeadingEmptyRows(rows);
-    }
-
-    // Remove excess trailing empty rows beyond what plain text says.
-    let htmlTrailing = countTrailingEmptyRows(rows);
-    while (rows.length > plainDims.rows && htmlTrailing > plainTrailing) {
-        rows[rows.length - 1].remove();
-        rows = getTableRows(table);
-        htmlTrailing = countTrailingEmptyRows(rows);
-    }
-
-    // Still too many (non-empty extras): drop from the bottom.
-    while (rows.length > plainDims.rows) {
-        rows[rows.length - 1].remove();
-        rows = getTableRows(table);
-    }
-
-    // Drop colgroup cols beyond target width.
-    table.querySelectorAll('colgroup col, :scope > col').forEach((col, index) => {
-        if (index >= plainDims.cols) col.remove();
-    });
-}
-
-function scoreTable(table) {
-    const rows = getTableRows(table);
-    const cells = Array.from(table.querySelectorAll('td, th'));
-    const dataCells = cells.filter((cell) => !cellLooksEmpty(cell)).length;
-    const cols = rows[0] ? getDirectRowCells(rows[0]).length : 0;
-    return dataCells * 100 + rows.length * 10 + cols;
-}
-
-function pickBestTables(tables) {
-    if (tables.length <= 1) return tables;
-
-    const scored = tables
-        .map((table) => ({ table, score: scoreTable(table) }))
-        .filter((entry) => entry.score > 0)
-        .sort((a, b) => b.score - a.score);
-
-    if (scored.length === 0) return tables.slice(0, 1);
-    return [scored[0].table];
-}
-
-function sanitizePastedTableHtml(html, plainText = '') {
-    if (typeof DOMParser === 'undefined') return html;
-
-    const plainDims = parseSpreadsheetPlainText(plainText);
-
-    try {
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        removeExcelMedia(doc.body || doc.documentElement);
-
-        let tables = Array.from(doc.querySelectorAll('table'));
-        if (tables.length === 0) return html;
-
-        tables = pickBestTables(tables);
-
-        tables.forEach((table) => {
-            removeExcelMedia(table);
-            table.querySelectorAll('table').forEach((nested) => {
-                if (nested === table) return;
-                if (scoreTable(nested) === 0) nested.remove();
-            });
-
-            table.querySelectorAll('th, td').forEach(simplifyExcelCell);
-
-            // Fit to the real Excel selection when plain text is available.
-            // Do NOT strip intentional blank rows/columns that plain text includes.
-            if (plainDims) {
-                fitTableToPlainDimensions(table, plainDims);
-            } else {
-                // Non-spreadsheet HTML tables: only drop zero-height noise rows.
-                getTableRows(table).forEach((row) => {
-                    if (rowHasZeroHeight(row)) row.remove();
-                });
-            }
-
-            table.querySelectorAll('*').forEach((el) => {
-                [...el.attributes].forEach((attr) => {
-                    const name = attr.name.toLowerCase();
-                    if (name.startsWith('on')) el.removeAttribute(attr.name);
-                    if (name === 'class' && /mso|xl|x_|msopaste/i.test(attr.value)) {
-                        el.removeAttribute(attr.name);
-                    }
-                    if (name === 'style') {
-                        const widthMatch = attr.value.match(/(?:^|;)\s*width\s*:\s*([^;]+)/i);
-                        if (widthMatch && !/mso-/i.test(widthMatch[1])) {
-                            el.setAttribute('style', `width:${widthMatch[1].trim()}`);
-                        } else if (/mso-/i.test(attr.value) || /border|padding|background|height/i.test(attr.value)) {
-                            if (widthMatch) el.setAttribute('style', `width:${widthMatch[1].trim()}`);
-                            else el.removeAttribute('style');
-                        }
-                    }
-                });
-            });
-        });
-
-        const usable = tables.filter((table) => getTableRows(table).length > 0);
-        if (usable.length === 0) return '';
-
-        return usable.map((table) => table.outerHTML).join('');
-    } catch (error) {
-        console.warn('Unable to sanitize pasted table HTML:', error);
-        return html;
     }
 }
 
@@ -959,8 +661,21 @@ function holdEditorScrollPosition(element, frames = CHECKBOX_SCROLL_GUARD_FRAMES
     return release;
 }
 
+/** Pass-through for numeric create() options: keeps positive numbers, else undefined. */
+function positiveNumberOrUndefined(value) {
+    const num = Number(value);
+    return Number.isFinite(num) && num > 0 ? num : undefined;
+}
+
 function createQuickNotesEditor(element, options = {}) {
     let editor;
+    // Table geometry comes from the renderer (src/constants.js) via create()
+    // options — constants.js is a window-global script, so this bundle cannot
+    // import it. When absent (a non-renderer consumer), Tiptap's own defaults
+    // apply; production always passes the CONSTANTS values (see app.js).
+    const tableCellMinWidth = positiveNumberOrUndefined(options.tableCellMinWidth);
+    const defaultTableRows = positiveNumberOrUndefined(options.tableDefaultRows);
+    const defaultTableCols = positiveNumberOrUndefined(options.tableDefaultCols);
     // True when the next update was caused by a task-checkbox toggle (set by
     // the capture-phase change guard below, consumed by the update callback),
     // so the renderer can skip its scroll-to-cursor for that update. Checkbox
@@ -1027,7 +742,9 @@ function createQuickNotesEditor(element, options = {}) {
             TableKit.configure({
                 table: {
                     resizable: true,
-                    cellMinWidth: 60, // keep in sync with CONSTANTS.TABLE_CELL_MIN_WIDTH
+                    // From CONSTANTS.TABLE_CELL_MIN_WIDTH via create(); Tiptap
+                    // falls back to its own minimum (25) when absent.
+                    cellMinWidth: tableCellMinWidth,
                     renderWrapper: true,
                 },
             }),
@@ -1160,11 +877,12 @@ function createQuickNotesEditor(element, options = {}) {
         setColor(color) {
             editor.chain().focus().setColor(color).run();
         },
-        /** TipTap default insertTable: 3×3 with header row. */
+        /** TipTap insertTable; sizes default to CONSTANTS via create() options. */
         insertTable(options = {}) {
             if (!editor.isEditable) return false;
-            const rows = options.rows ?? 3;
-            const cols = options.cols ?? 3;
+            // Absent values fall through to Tiptap's own default (3×3 + header).
+            const rows = options.rows ?? defaultTableRows;
+            const cols = options.cols ?? defaultTableCols;
             const withHeaderRow = options.withHeaderRow !== false;
             return editor.chain().focus().insertTable({ rows, cols, withHeaderRow }).run();
         },

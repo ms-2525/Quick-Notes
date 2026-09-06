@@ -153,11 +153,12 @@ Prefer **source code, tests, and package scripts** over docs if they disagree.
 
 | Doc | Audience |
 |-----|----------|
-| `README.md` | Product behavior for operators / non-coders |
-| `TECHNICAL_REFERENCE.md` | Architecture for maintainers and agents |
+| `src/constants.js` | Runtime defaults, limits, timing (loaded) |
+| `src/config.template.js` | **Not loaded. Not a numbers twin. Do not edit limits/timing here.** |
+| `README.md` | Operators |
+| `TECHNICAL_REFERENCE.md` | Maintainers |
+| `AI_LEDGER.md` | Short agent map |
 | `CONTINUE_ON_NEW_SYSTEM.md` | Fresh machine / minimal zip restore |
-| `src/constants.js` | Runtime defaults, limits, timing |
-| `src/config.template.js` | Human-readable config mirror only — **not loaded at runtime** |
 
 ### Required Verification
 

@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
-    buildNotePreviewText,
     createNotesListController,
     filterNotesForList,
     noteMatchesSearch,
@@ -34,9 +33,8 @@ test('noteMatchesSearch checks title content and tags', () => {
     assert.equal(noteMatchesSearch(notes[1], 'xyz'), false);
 });
 
-test('stripHtmlToText and buildNotePreviewText produce readable previews', () => {
+test('stripHtmlToText produces readable plain text from note HTML', () => {
     assert.equal(stripHtmlToText('<p>Hello <b>world</b></p>'), 'Hello world');
-    assert.equal(buildNotePreviewText({ content: '<p>abcdefghijklmnopqrstuvwxyz</p>' }, 10), 'abcdefghij…');
 });
 
 test('createNotesListController routes delegated actions without duplicating filter rules', () => {
