@@ -502,6 +502,23 @@ test('preload bridge can load shared local modules', () => {
     );
 });
 
+test('the quit-time AppBar release rides the serialized dock queue', () => {
+    const mainSource = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+
+    // Every AppBar release goes through the one dock queue: a before-quit
+    // release running beside an in-flight dock/undock could register and
+    // unregister concurrently against the same window handle.
+    assert.match(
+        mainSource,
+        /app\.on\('before-quit',\s*\(\)\s*=>\s*\{[\s\S]*?void enqueueDockOperation\(\(\)\s*=>\s*dockService\.forceReleaseWindowsAppBar\(\)\)/
+    );
+    assert.doesNotMatch(
+        mainSource,
+        /void dockService\.forceReleaseWindowsAppBar\(\)/,
+        'main.js must never release the AppBar outside the dock queue'
+    );
+});
+
 test('chrome parity: tokens own accent, danger, scrollbar and stacking', () => {
     const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
     const tokensSource = read('src/styles/tokens.css');

@@ -111,7 +111,10 @@ function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath,
     // One-time startup migration from the pre-campaign image location
     // (userData/images) into the notes folder. Skips silently when there is
     // nothing to do, never throws (a failed migration must not block boot),
-    // and logs each file it could not move so problems stay visible.
+    // and logs each file it could not move so problems stay visible. The old
+    // folder is removed ONLY once it is provably empty — anything left
+    // behind (a subdirectory, a locked file) is data the migration did not
+    // move and therefore must not delete.
     async function migrateLegacyImages() {
         if (!legacyImagesDir) return;
         try {
@@ -138,7 +141,11 @@ function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath,
 
                 try {
                     const stats = await fsPromises.stat(oldPath);
-                    if (stats.isDirectory()) continue;
+                    if (stats.isDirectory()) {
+                        // Never touch content the migration does not move.
+                        console.warn('Skipping legacy images subdirectory:', filename);
+                        continue;
+                    }
 
                     await fsPromises.rename(oldPath, newPath);
                     movedCount++;
@@ -149,11 +156,29 @@ function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath,
 
             console.log(`Migrated ${movedCount} images to notes/images folder`);
 
-            // Try to remove the old (now empty) folder.
+            // Confirm the folder is empty before removing it. A failed
+            // listing also keeps it: removal must never be a guess.
+            let remaining;
+            try {
+                remaining = await fsPromises.readdir(legacyImagesDir);
+            } catch (error) {
+                console.warn(
+                    'Could not verify the legacy images folder is empty — keeping it:',
+                    error.message
+                );
+                return;
+            }
+            if (remaining.length > 0) {
+                console.warn(
+                    `Legacy images folder kept: ${remaining.length} item(s) still inside (${remaining.join(', ')})`
+                );
+                return;
+            }
+
             try {
                 await fsPromises.rm(legacyImagesDir, { recursive: true, force: true });
-            } catch {
-                // Folder not empty or other error - ignore
+            } catch (error) {
+                console.warn('Could not remove the empty legacy images folder:', error.message);
             }
         } catch (error) {
             console.error('Failed to migrate images folder:', error);

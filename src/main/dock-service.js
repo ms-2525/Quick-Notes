@@ -16,9 +16,16 @@ function createDockService({
     dialogApi,
     scriptPath,
     onCaptureProtection,
+    executeCommand = executePowerShellFile,
 }) {
     let appBarRegistered = false;
     let appBarDisplayId = null;
+    // A failed release leaves Windows' AppBar state unknown: a registration
+    // may survive (timeout after the shell actually removed it, or before it
+    // did). Until a release retry or a fresh register succeeds, the next
+    // dock must redo the full unregister+register dance instead of trusting
+    // a setpos against a pairing the shell may no longer track.
+    let appBarReleaseFailed = false;
     let suppressWorkAreaEventsUntil = 0;
     // Runtime dock flags only. Dock geometry/pin (dockSide, dockWidth,
     // floatingAlwaysOnTop) live in settings and are composed into the
@@ -95,7 +102,7 @@ function createDockService({
         const timing = getTiming();
         suppressWorkAreaEventsUntil =
             Date.now() + (timing.SUPPRESS_WORK_AREA_SETTLE_MS || 2000);
-        const output = await executePowerShellFile(
+        const output = await executeCommand(
             getAppBarScriptPath(),
             buildAppBarArgs(action, { side, width, handle, display }, screenApi),
             timing.POWERSHELL_TIMEOUT_MS || 10000
@@ -124,11 +131,25 @@ function createDockService({
 
     async function registerAppBar(side, width, display) {
         try {
-            if (appBarRegistered) {
+            if (appBarRegistered && !appBarReleaseFailed) {
                 return setAppBarPosition(side, width, display);
             }
+            if (appBarReleaseFailed) {
+                // A previous release failed: Windows may still hold — or no
+                // longer hold — the pairing, so a setpos could act on a
+                // stale AppBar. Clean up what remains (best effort) and
+                // register afresh; ABM_NEW keys on the window handle, so
+                // this can never produce a second registration.
+                console.warn(
+                    '[dock] Previous AppBar release failed — performing a full unregister+register'
+                );
+                await forceReleaseWindowsAppBar();
+            }
             const approvedBounds = await runAppBarCommand('register', side, width, display);
-            if (approvedBounds) appBarRegistered = true;
+            if (approvedBounds) {
+                appBarRegistered = true;
+                appBarReleaseFailed = false;
+            }
             return approvedBounds;
         } catch (error) {
             console.error('AppBar Register Error:', error);
@@ -141,11 +162,12 @@ function createDockService({
         if (handle === '0') {
             appBarRegistered = false;
             appBarDisplayId = null;
+            appBarReleaseFailed = false;
             return true;
         }
 
         try {
-            const output = await executePowerShellFile(
+            const output = await executeCommand(
                 getAppBarScriptPath(),
                 ['-Action', 'unregister', '-Handle', handle],
                 getTiming().POWERSHELL_TIMEOUT_MS || 10000
@@ -155,10 +177,15 @@ function createDockService({
             }
             appBarRegistered = false;
             appBarDisplayId = null;
+            appBarReleaseFailed = false;
             suppressWorkAreaEventsUntil =
                 Date.now() + (getTiming().SUPPRESS_WORK_AREA_COOLDOWN_MS || 1000);
             return true;
         } catch (error) {
+            // The release outcome is unknown — a registration may survive.
+            // Keep the registered flag truthful and remember to do a full
+            // unregister+register before the next dock action.
+            appBarReleaseFailed = true;
             console.error('AppBar Unregister Error:', error);
             return false;
         }
@@ -283,7 +310,7 @@ function createDockService({
         const width = clampDockWidth(currentSettings.dockWidth, constants);
 
         console.log(`Repositioning AppBar (${reason}) to ${side}, width ${width}`);
-        const approvedBounds = appBarRegistered
+        const approvedBounds = appBarRegistered && !appBarReleaseFailed
             ? await setAppBarPosition(side, width, display)
             : await registerAppBar(side, width, display);
         if (!approvedBounds) return false;

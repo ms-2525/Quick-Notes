@@ -219,7 +219,7 @@ test('legacy image migration skips when the new folder already has images', asyn
     assert.equal(await fs.readFile(path.join(legacyDir, 'old.png'), 'utf8'), 'old');
 });
 
-test('legacy image migration moves files and removes the old folder', async t => {
+test('legacy image migration moves files but keeps subdirectories and the folder', async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-migrate-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const imagesDir = path.join(root, 'images');
@@ -237,11 +237,55 @@ test('legacy image migration moves files and removes the old folder', async t =>
     });
 
     await service.migrateLegacyImages();
-    // Both files moved with their bytes intact; directories are skipped and
-    // the old folder (including the skipped subdir) is cleaned up.
+    // Both files moved with their bytes intact; the subdirectory is NOT
+    // migrated content, so it and its parent folder must survive — the
+    // migration may never delete what it did not move.
     assert.equal(await fs.readFile(path.join(imagesDir, 'a.png'), 'utf8'), 'image-a-bytes');
     assert.equal(await fs.readFile(path.join(imagesDir, 'b.png'), 'utf8'), 'image-b-bytes');
-    assert.equal(await existsPath(legacyDir), false);
+    assert.equal(await existsPath(path.join(legacyDir, 'subdir')), true);
+    assert.equal(await existsPath(legacyDir), true, 'a folder with skipped content is kept');
+});
+
+test('legacy image migration keeps a locked file and the folder in place', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-migrate-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const imagesDir = path.join(root, 'images');
+    const legacyDir = path.join(root, 'old-images');
+    await fs.mkdir(imagesDir, { recursive: true });
+    await fs.mkdir(legacyDir, { recursive: true });
+    await fs.writeFile(path.join(legacyDir, 'good.png'), 'good-bytes');
+    await fs.writeFile(path.join(legacyDir, 'locked.png'), 'locked-bytes');
+
+    const locked = new Error('EBUSY: resource busy or locked');
+    locked.code = 'EBUSY';
+    const guardedFs = {
+        readdir: (...args) => fs.readdir(...args),
+        stat: (...args) => fs.stat(...args),
+        rm: (...args) => fs.rm(...args),
+        rename: async (from, to) => {
+            if (path.basename(from) === 'locked.png') throw locked;
+            return fs.rename(from, to);
+        },
+    };
+    const service = createImageService({
+        imagesDir,
+        legacyImagesDir: legacyDir,
+        contentDirs: [],
+        openPath: async () => '',
+        fsPromises: guardedFs,
+    });
+
+    await service.migrateLegacyImages();
+    assert.equal(await fs.readFile(path.join(imagesDir, 'good.png'), 'utf8'), 'good-bytes');
+    assert.equal(await existsPath(path.join(imagesDir, 'locked.png')), false);
+    // The failed move must not cost the user their file or the folder that
+    // still contains it.
+    assert.equal(await existsPath(legacyDir), true, 'the folder is kept');
+    assert.equal(
+        await fs.readFile(path.join(legacyDir, 'locked.png'), 'utf8'),
+        'locked-bytes',
+        'the locked file survives in place'
+    );
 });
 
 test('legacy image migration removes an empty old folder', async t => {

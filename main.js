@@ -374,7 +374,11 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
     if (dockService.isAppBarRegistered()) {
-        void dockService.forceReleaseWindowsAppBar();
+        // Same serialized queue as every other dock operation: a release
+        // must never run concurrently with an in-flight dock/undock against
+        // the same window handle. Fire-and-forget is fine at quit — the
+        // close path already awaits this same release through the queue.
+        void enqueueDockOperation(() => dockService.forceReleaseWindowsAppBar());
     }
 });
 

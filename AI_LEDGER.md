@@ -104,7 +104,8 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
 - Find-in-note highlights are decoration-only (`NoteSearchHighlight`): search transactions never touch document content or undo history, so searching never saves a note.
 - Close handshake: `prepare-for-close` → renderer flushes saves → `close-ready`; force exit only after the timeout.
 - Trash retention runs from the deletion stamp (trash-file mtime), never the note's last edit time; unreadable listings and failed prunes are surfaced, never silent. Corrupted recovery behavior preserved.
-- Single AppBar registration; dock operations serialized; app exit releases the AppBar.
+- Single AppBar registration; dock operations serialized (including the quit-time release); app exit releases the AppBar. A failed unregister keeps the registered flag and marks the pairing stale — the next dock does a full unregister+register, never a `setpos` on a possibly-stale AppBar.
+- Legacy image migration removes the old folder only when it is provably empty; anything left behind (locked file, subdirectory) keeps the folder and is logged.
 - Docked = non-resizable + capture-protected; undock restores floating bounds, min size, always-on-top, resizable.
 - `dockState` is runtime flags only (`isDocked`, `captureProtectionEnabled`); settings-derived dock values are composed at the IPC boundaries by `composePublicDockState()` — never write `dockSide`/`dockWidth`/`floatingAlwaysOnTop` copies back onto the bag.
 - Peek, dock, and Focus Mode stay composed in the `main.js` / `app.js` orchestrators — do not extract new controllers for them.

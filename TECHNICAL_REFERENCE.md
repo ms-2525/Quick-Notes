@@ -253,7 +253,7 @@ Created in `main.js` / `ensureDirectories()`:
 | `IMAGES_DIR` | `…/notes/images` |
 | `SETTINGS_FILE` | `<userData>/settings.json` |
 
-`imageService.migrateLegacyImages()` (owned by `image-service.js`) moves legacy `<userData>/images` → `notes/images` once at startup when needed.
+`imageService.migrateLegacyImages()` (owned by `image-service.js`) moves legacy `<userData>/images` → `notes/images` once at startup when needed. The old folder is removed **only when provably empty** after the pass: a locked file, a subdirectory, or an unreadable listing keeps the folder and logs what stayed behind — the migration never deletes content it did not move.
 
 ---
 
@@ -455,6 +455,8 @@ Dock state (runtime flags only): `isDocked`, `captureProtectionEnabled`. The set
 Dock path: `toggleSidebarMode` → clamp width → `appbar.ps1` register → parse `Success|x|y|width|height` → apply bounds, `screen-saver` always-on-top, disable resize, capture protection.
 
 Undock: force unregister → clear dock/capture → restore floating bounds, min size, always-on-top, resizable.
+
+Failed release: a failed unregister keeps `appBarRegistered` true (a registration may survive) and marks the pairing stale — the next dock action performs a full unregister+register instead of a `setpos` against an AppBar the shell may no longer track. A successful register clears the stale mark; ABM_NEW keys on the window handle, so a full re-register can never double-register. The quit-time release (`before-quit`) rides the same `enqueueDockOperation` queue as every other dock operation — never a bare call beside an in-flight register/unregister.
 
 Display metrics: suppress AppBar-caused work-area noise briefly; real changes → `repositionDockedAppBar` with `setpos` (no second register).
 
