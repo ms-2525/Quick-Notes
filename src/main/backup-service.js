@@ -8,6 +8,8 @@ function createBackupService(notesDir, options = {}) {
     const backupRoot = path.join(notesDir, '.backup');
     const copyFile = options.copyFile || ((source, target) => fs.copyFile(source, target));
     const nowMs = options.nowMs || (() => Date.now());
+    // Injectable fs for tests; defaults to the real fs/promises module.
+    const fsPromises = options.fsPromises || fs;
 
     function resolveBackupDir(backupDir) {
         if (typeof backupDir !== 'string' || !backupDir) return null;
@@ -17,13 +19,15 @@ function createBackupService(notesDir, options = {}) {
     }
 
     async function listActiveNoteHtmlFiles() {
-        const names = await fs.readdir(notesDir).catch(() => []);
+        // A readdir failure must propagate: an unreadable notes folder is a
+        // failed backup, never a complete zero-note day.
+        const names = await fsPromises.readdir(notesDir);
         const htmlFiles = [];
         for (const filename of names) {
             if (!filename.toLowerCase().endsWith('.html')) continue;
             const source = path.join(notesDir, filename);
             try {
-                const info = await fs.stat(source);
+                const info = await fsPromises.stat(source);
                 if (info.isFile()) {
                     htmlFiles.push(filename);
                 }
@@ -36,10 +40,21 @@ function createBackupService(notesDir, options = {}) {
 
     async function isCompleteDir(resolvedDir) {
         try {
-            await fs.stat(path.join(resolvedDir, COMPLETE_MARKER));
+            await fsPromises.stat(path.join(resolvedDir, COMPLETE_MARKER));
             return true;
         } catch {
             return false;
+        }
+    }
+
+    /** Backup-root listing shared by cleanup and status reads. */
+    async function readBackupRoot() {
+        try {
+            return await fsPromises.readdir(backupRoot, { withFileTypes: true });
+        } catch (error) {
+            // No backup root yet is "nothing to do", anything else is a real error.
+            if (error.code === 'ENOENT') return [];
+            throw error;
         }
     }
 
@@ -51,7 +66,7 @@ function createBackupService(notesDir, options = {}) {
         const resolved = resolveBackupDir(backupDir);
         if (!resolved) return { exists: false };
         try {
-            const info = await fs.stat(resolved);
+            const info = await fsPromises.stat(resolved);
             if (!info.isDirectory()) return { exists: false };
             return { exists: await isCompleteDir(resolved) };
         } catch {
@@ -67,16 +82,26 @@ function createBackupService(notesDir, options = {}) {
             completedAt: new Date(nowMs()).toISOString(),
         });
         try {
-            await fs.writeFile(temporaryMarker, body, 'utf8');
-            await fs.rename(temporaryMarker, markerPath);
+            await fsPromises.writeFile(temporaryMarker, body, 'utf8');
+            await fsPromises.rename(temporaryMarker, markerPath);
         } catch (error) {
-            await fs.unlink(temporaryMarker).catch(() => {});
+            await fsPromises.unlink(temporaryMarker).catch(() => {});
             throw error;
         }
     }
 
+    /**
+     * Remove a previous completion marker before re-running a day. A missing
+     * marker is fine; any other failure aborts the run, so a stale "complete"
+     * claim can never survive while this attempt rewrites the folder.
+     */
     async function removeCompleteMarker(destination) {
-        await fs.unlink(path.join(destination, COMPLETE_MARKER)).catch(() => {});
+        try {
+            await fsPromises.unlink(path.join(destination, COMPLETE_MARKER));
+        } catch (error) {
+            if (error.code === 'ENOENT') return;
+            throw error;
+        }
     }
 
     /**
@@ -91,7 +116,7 @@ function createBackupService(notesDir, options = {}) {
 
         try {
             const destination = path.join(backupRoot, dateStr);
-            await fs.mkdir(destination, { recursive: true });
+            await fsPromises.mkdir(destination, { recursive: true });
 
             // Never treat a re-run as complete until this attempt finishes cleanly.
             await removeCompleteMarker(destination);
@@ -106,10 +131,10 @@ function createBackupService(notesDir, options = {}) {
                 const temporaryTarget = `${target}.tmp`;
                 try {
                     await copyFile(source, temporaryTarget);
-                    await fs.rename(temporaryTarget, target);
+                    await fsPromises.rename(temporaryTarget, target);
                     count += 1;
                 } catch (error) {
-                    await fs.unlink(temporaryTarget).catch(() => {});
+                    await fsPromises.unlink(temporaryTarget).catch(() => {});
                     failed.push(filename);
                     console.error('Failed to backup file:', filename, error);
                 }
@@ -137,7 +162,7 @@ function createBackupService(notesDir, options = {}) {
      */
     async function cleanup(keepDays) {
         try {
-            const entries = await fs.readdir(backupRoot, { withFileTypes: true }).catch(() => []);
+            const entries = await readBackupRoot();
             const retentionDays = Math.max(0, Number(keepDays) || 0);
             const now = nowMs();
             let deleted = 0;
@@ -147,7 +172,7 @@ function createBackupService(notesDir, options = {}) {
                 if (!Number.isFinite(timestamp)) continue;
                 const ageDays = (now - timestamp) / 86400000;
                 if (ageDays <= retentionDays) continue;
-                await fs.rm(path.join(backupRoot, entry.name), { recursive: true, force: true });
+                await fsPromises.rm(path.join(backupRoot, entry.name), { recursive: true, force: true });
                 deleted += 1;
             }
             return { success: true, deleted };
@@ -162,7 +187,7 @@ function createBackupService(notesDir, options = {}) {
      */
     async function getLatestStatus() {
         try {
-            const entries = await fs.readdir(backupRoot, { withFileTypes: true }).catch(() => []);
+            const entries = await readBackupRoot();
             let best = null;
 
             for (const entry of entries) {
@@ -178,7 +203,7 @@ function createBackupService(notesDir, options = {}) {
                 let count = null;
                 let completedAt = null;
                 try {
-                    const raw = await fs.readFile(path.join(dayDir, COMPLETE_MARKER), 'utf8');
+                    const raw = await fsPromises.readFile(path.join(dayDir, COMPLETE_MARKER), 'utf8');
                     const parsed = JSON.parse(raw);
                     if (Number.isFinite(Number(parsed.count))) {
                         count = Number(parsed.count);

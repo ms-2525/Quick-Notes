@@ -118,3 +118,99 @@ test('create rejects invalid date strings', async t => {
     assert.equal(result.success, false);
     assert.equal((await service.exists('../evil')).exists, false);
 });
+
+/** Pass-through fs double with targeted failure injection. */
+function createFsDouble(baseFs, overrides = {}) {
+    return {
+        readdir: (...args) => baseFs.readdir(...args),
+        stat: (...args) => baseFs.stat(...args),
+        mkdir: (...args) => baseFs.mkdir(...args),
+        unlink: (...args) => baseFs.unlink(...args),
+        writeFile: (...args) => baseFs.writeFile(...args),
+        rename: (...args) => baseFs.rename(...args),
+        readFile: (...args) => baseFs.readFile(...args),
+        rm: (...args) => baseFs.rm(...args),
+        copyFile: (...args) => baseFs.copyFile(...args),
+        ...overrides,
+    };
+}
+
+test('an unreadable notes folder fails the backup and writes no completion marker', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qn-backup-readdir-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    await writeNote(root, 'A.html');
+
+    const denied = new Error('EACCES: permission denied, scandir');
+    denied.code = 'EACCES';
+    const service = createBackupService(root, {
+        fsPromises: createFsDouble(fs, {
+            readdir: async (dir, options) => {
+                if (dir === root) throw denied;
+                return fs.readdir(dir, options);
+            },
+        }),
+    });
+
+    const result = await service.create('2026-03-10');
+    assert.equal(result.success, false);
+    assert.equal(result.count, 0);
+    assert.match(result.error, /EACCES/);
+    assert.equal((await service.exists('2026-03-10')).exists, false);
+});
+
+test('a failed completion-marker removal fails the run before any copy', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qn-backup-marker-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    await writeNote(root, 'A.html');
+
+    let copyCalls = 0;
+    const locked = new Error('EBUSY: marker locked');
+    locked.code = 'EBUSY';
+    const service = createBackupService(root, {
+        fsPromises: createFsDouble(fs, {
+            unlink: async filePath => {
+                if (String(filePath).endsWith('.complete')) throw locked;
+                return fs.unlink(filePath);
+            },
+        }),
+        copyFile: async (source, target) => {
+            copyCalls += 1;
+            return fs.copyFile(source, target);
+        },
+    });
+
+    const result = await service.create('2026-03-11');
+    assert.equal(result.success, false);
+    assert.equal(result.count, 0);
+    assert.match(result.error, /EBUSY/);
+    assert.equal(copyCalls, 0, 'no note is copied when the completion marker cannot be cleared');
+    assert.equal((await service.exists('2026-03-11')).exists, false);
+});
+
+test('an unreadable backup root fails cleanup and status instead of reading as empty', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qn-backup-root-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    await writeNote(root, 'A.html');
+    // A file where the backup root should be: every listing attempt fails.
+    await fs.writeFile(path.join(root, '.backup'), 'not a folder');
+
+    const service = createBackupService(root);
+    const cleaned = await service.cleanup(10);
+    assert.equal(cleaned.success, false);
+    assert.ok(cleaned.error);
+
+    const status = await service.getLatestStatus();
+    assert.equal(status.success, false);
+    assert.equal(status.hasBackup, false);
+    assert.ok(status.error);
+});
+
+test('a missing backup root is empty, not an error', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'qn-backup-missing-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    await writeNote(root, 'A.html');
+
+    const service = createBackupService(root);
+    assert.deepEqual(await service.cleanup(10), { success: true, deleted: 0 });
+    assert.deepEqual(await service.getLatestStatus(), { success: true, hasBackup: false });
+});

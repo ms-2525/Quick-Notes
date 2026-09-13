@@ -427,7 +427,9 @@ Copies **active note `.html` only** (top-level under `notes/`) — not Trash, Co
 
 - A day is complete only after every active note HTML file at backup time is copied and a `.complete` marker is written.
 - Partial failure returns `success: false`, leaves **no** `.complete` marker, and `checkBackupExists` stays false so the next launch retries.
+- A failed notes-folder listing is a failed backup (never a zero-note complete day); a failed removal of a previous marker aborts the run before any copy, so a stale "complete" claim can never cover a rewritten folder.
 - Empty active set is a valid complete day (`count: 0`).
+- Cleanup and backup status surface an unreadable backup root as an error; a missing root (no backups yet) reads as empty.
 - Retention deletes day folders older than N days (complete and incomplete).
 
 ---
