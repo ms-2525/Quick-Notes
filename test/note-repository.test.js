@@ -24,6 +24,7 @@ async function createFixture() {
         root,
         notesDir,
         trashDir,
+        corruptedDir,
         repository: createNoteRepository({ notesDir, trashDir, corruptedDir, enqueue })
     };
 }
@@ -328,4 +329,111 @@ test('loadTrash surfaces an unreadable Trash folder instead of reporting it empt
     });
 
     await assert.rejects(repository.loadTrash(), /ENOENT/);
+});
+
+test('loadNotes moves a garbage .html file into the Corrupted folder and reports it', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    await fs.writeFile(path.join(fixture.notesDir, 'good.html'), createNoteHtml({
+        id: 111,
+        title: 'Good',
+        content: '<p>fine</p>',
+        createdAt: '2026-06-26T00:00:00.000Z',
+        updatedAt: '2026-06-26T00:00:00.000Z',
+    }));
+    await fs.writeFile(path.join(fixture.notesDir, 'garbage.html'), 'plain text, no tags at all');
+
+    const result = await fixture.repository.loadNotes();
+    assert.deepEqual(result.notes.map(item => item.filename), ['good.html']);
+    assert.equal(result.corrupted.length, 1);
+    assert.equal(result.corrupted[0].originalName, 'garbage.html');
+    assert.deepEqual(result.failed, []);
+    assert.deepEqual(await fs.readdir(fixture.corruptedDir), [result.corrupted[0].newName]);
+    assert.deepEqual(
+        (await fs.readdir(fixture.notesDir)).sort(),
+        ['Corrupted', 'Trash', 'good.html']
+    );
+});
+
+test('loadNotes reports an unreadable file and does not move it to recovery', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    await fs.writeFile(path.join(fixture.notesDir, 'locked.html'), '<p>locked</p>');
+    const locked = new Error('EBUSY: resource busy or locked');
+    locked.code = 'EBUSY';
+    const failingFs = {
+        readdir: (...args) => fs.readdir(...args),
+        stat: (...args) => fs.stat(...args),
+        readFile: async filePath => {
+            if (String(filePath).endsWith('locked.html')) throw locked;
+            return fs.readFile(filePath, 'utf8');
+        },
+        rename: (...args) => fs.rename(...args),
+    };
+    const repository = createNoteRepository({
+        notesDir: fixture.notesDir,
+        trashDir: fixture.trashDir,
+        corruptedDir: fixture.corruptedDir,
+        enqueue: work => Promise.resolve().then(work),
+        fsPromises: failingFs,
+    });
+
+    const result = await repository.loadNotes();
+    assert.deepEqual(result.notes, []);
+    assert.deepEqual(result.corrupted, []);
+    assert.equal(result.failed.length, 1);
+    assert.equal(result.failed[0].filename, 'locked.html');
+    assert.match(result.failed[0].error, /EBUSY/);
+    assert.deepEqual(await fs.readdir(fixture.corruptedDir), []);
+    assert.ok(await fs.stat(path.join(fixture.notesDir, 'locked.html')), 'file stays for the next load');
+});
+
+test('loadNotes surfaces an unreadable notes folder instead of an empty notebook', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    const repository = createNoteRepository({
+        notesDir: path.join(fixture.root, 'missing-notes'),
+        trashDir: fixture.trashDir,
+        corruptedDir: fixture.corruptedDir,
+        enqueue: work => Promise.resolve().then(work),
+    });
+
+    await assert.rejects(repository.loadNotes(), /ENOENT/);
+});
+
+test('loadCorrupted lists an unreadable file as not recoverable and surfaces a bad folder', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    await fs.writeFile(path.join(fixture.corruptedDir, 'stuck.html'), '<p>later</p>');
+    const failingFs = {
+        readdir: (...args) => fs.readdir(...args),
+        stat: (...args) => fs.stat(...args),
+        readFile: async () => { throw new Error('EACCES: denied'); },
+        rename: (...args) => fs.rename(...args),
+    };
+    const repository = createNoteRepository({
+        notesDir: fixture.notesDir,
+        trashDir: fixture.trashDir,
+        corruptedDir: fixture.corruptedDir,
+        enqueue: work => Promise.resolve().then(work),
+        fsPromises: failingFs,
+    });
+
+    const entries = await repository.loadCorrupted();
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].filename, 'stuck.html');
+    assert.equal(entries[0].recovered, false);
+    assert.equal(entries[0].error, 'Could not read file');
+
+    const missing = createNoteRepository({
+        notesDir: fixture.notesDir,
+        trashDir: fixture.trashDir,
+        corruptedDir: path.join(fixture.root, 'missing-corrupted'),
+        enqueue: work => Promise.resolve().then(work),
+    });
+    await assert.rejects(missing.loadCorrupted(), /ENOENT/);
 });

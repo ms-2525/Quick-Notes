@@ -40,6 +40,14 @@ test('note parser keeps an intentionally empty note empty', () => {
     assert.equal(parsed.note.content, '');
 });
 
+test('note parser rejects non-empty files with no HTML structure', () => {
+    const garbage = parseNoteHtml('just some words', 'garbage.html');
+    assert.equal(garbage.success, false);
+    assert.match(garbage.error, /HTML/i);
+    assert.equal(parseNoteHtml('   \n  ', 'blank.html').success, false);
+    assert.equal(parseNoteHtml('', 'empty-file.html').success, false);
+});
+
 test('note metadata escapes attribute-sensitive tag text', () => {
     const note = {
         id: 8,

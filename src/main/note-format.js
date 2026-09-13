@@ -248,10 +248,23 @@ function buildNoteRecord(meta, content, filename, htmlContent) {
     };
 }
 
+/**
+ * True when the text contains at least one HTML tag. Our notes always do
+ * (wrapper div or legacy body); plain text / binary garbage does not.
+ */
+function looksLikeHtml(htmlContent) {
+    return /<[a-z][^>]*>/i.test(htmlContent);
+}
+
 function parseNoteHtml(htmlContent, filename, attemptRecovery = true) {
     try {
         if (!htmlContent || typeof htmlContent !== 'string') {
             return { success: false, error: 'Invalid content' };
+        }
+        // Non-empty files with no HTML structure at all are not note files.
+        // A valid document with an empty body is NOT corrupt and passes here.
+        if (!looksLikeHtml(htmlContent)) {
+            return { success: false, error: 'Not an HTML note file' };
         }
 
         const meta = extractNoteMeta(htmlContent);

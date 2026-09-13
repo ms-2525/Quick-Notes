@@ -716,6 +716,17 @@ async function loadNotesFromMain({ skipCorruptedToast = false } = {}) {
             void loadCorruptedList();
         }
 
+        // Files that could not be read are not moved; they are reported and
+        // retried on the next launch.
+        const failed = result?.failed || [];
+        if (failed.length > 0) {
+            console.warn(`Could not read ${failed.length} note file(s)`);
+            showNotification(
+                `${failed.length} note file(s) could not be read. They will be retried on the next launch.`,
+                'warning'
+            );
+        }
+
         state.notes = normalizeLoadedNotes(safeArray(loaded));
 
         // Prune old deleted notes from trash (files older than retention)

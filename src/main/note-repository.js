@@ -74,32 +74,44 @@ function createNoteRepository({
     async function loadNotes() {
         const notes = [];
         const corrupted = [];
-        let files;
-        try {
-            files = await fs.readdir(notesDir);
-        } catch {
-            return { notes, corrupted };
-        }
+        const failed = [];
+        // A readdir failure must propagate: an unreadable notes folder is an
+        // error to surface, never a silently empty notebook.
+        const files = await fsPromises.readdir(notesDir);
 
         for (const filename of files) {
             if (!filename.toLowerCase().endsWith('.html') || filename.startsWith('.')) continue;
             const filepath = path.join(notesDir, filename);
+
+            let rawContent;
             try {
-                const stats = await fs.stat(filepath);
+                const stats = await fsPromises.stat(filepath);
                 if (stats.isDirectory()) continue;
-                const result = parseNoteHtml(await fs.readFile(filepath, 'utf8'), filename);
-                if (result.success && result.note) {
-                    notes.push(result.note);
-                } else {
-                    const uniqueName = await getUniqueFilename(corruptedDir, filename);
-                    await fs.rename(filepath, path.join(corruptedDir, uniqueName));
-                    corrupted.push({ originalName: filename, newName: uniqueName, error: result.error });
-                }
+                rawContent = await fsPromises.readFile(filepath, 'utf8');
             } catch (error) {
-                console.error('Failed to load note file:', filename, error);
+                // Locked/antivirus/permission failures cannot be moved aside
+                // (the move would fail too): report them and retry next load.
+                console.error('Failed to read note file:', filename, error);
+                failed.push({ filename, error: error.message });
+                continue;
+            }
+
+            const result = parseNoteHtml(rawContent, filename);
+            if (result.success && result.note) {
+                notes.push(result.note);
+                continue;
+            }
+
+            try {
+                const uniqueName = await getUniqueFilename(corruptedDir, filename);
+                await fsPromises.rename(filepath, path.join(corruptedDir, uniqueName));
+                corrupted.push({ originalName: filename, newName: uniqueName, error: result.error });
+            } catch (error) {
+                console.error('Failed to move corrupt note to recovery:', filename, error);
+                failed.push({ filename, error: error.message });
             }
         }
-        return { notes, corrupted };
+        return { notes, corrupted, failed };
     }
 
     function saveNote(note) {
@@ -186,30 +198,36 @@ function createNoteRepository({
     }
 
     async function loadCorrupted() {
-        try {
-            const notes = [];
-            for (const filename of await fs.readdir(corruptedDir)) {
-                if (!filename.endsWith('.html')) continue;
-                const filepath = path.join(corruptedDir, filename);
-                try {
-                    const stats = await fs.stat(filepath);
-                    if (stats.isDirectory()) continue;
-                    const result = parseNoteHtml(await fs.readFile(filepath, 'utf8'), filename, true);
-                    notes.push({
-                        filename,
-                        size: stats.size,
-                        modified: stats.mtime,
-                        recovered: result.success,
-                        error: result.success ? null : result.error
-                    });
-                } catch (error) {
-                    console.error('Failed to read corrupted note:', filename, error);
-                }
+        const notes = [];
+        // An unreadable Corrupted folder is an error to surface, not "none".
+        for (const filename of await fsPromises.readdir(corruptedDir)) {
+            if (!filename.endsWith('.html')) continue;
+            const filepath = path.join(corruptedDir, filename);
+            try {
+                const stats = await fsPromises.stat(filepath);
+                if (stats.isDirectory()) continue;
+                const result = parseNoteHtml(await fsPromises.readFile(filepath, 'utf8'), filename, true);
+                notes.push({
+                    filename,
+                    size: stats.size,
+                    modified: stats.mtime,
+                    recovered: result.success,
+                    error: result.success ? null : result.error
+                });
+            } catch (error) {
+                // Still list the file so recovery stays visible; restore will
+                // report its own failure if the file cannot be read then.
+                console.error('Failed to read corrupted note:', filename, error);
+                notes.push({
+                    filename,
+                    size: null,
+                    modified: null,
+                    recovered: false,
+                    error: 'Could not read file'
+                });
             }
-            return notes;
-        } catch {
-            return [];
         }
+        return notes;
     }
 
     function restoreCorrupted(filename) {

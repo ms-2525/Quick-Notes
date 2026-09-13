@@ -272,6 +272,7 @@ Owned by `src/main/note-format.js`.
 - Reads known meta tags; unescapes tags on load (renderer keeps up to 3 tags)
 - Extracts `.note-content` (nested div–aware)
 - Falls back to body extraction / recovery strip of style/script/meta/head
+- Rejects corruption narrowly: empty files and non-empty files with no HTML tag at all fail; a valid document with an empty body stays a normal empty note
 - Filename or timestamp-derived IDs when needed
 
 `sanitizeFilename(title)`: strips invalid Windows chars/control chars, max 120 chars, default `Untitled.html`.
@@ -284,14 +285,14 @@ Owned by `src/main/note-format.js`.
 
 | Operation | Behavior |
 |-----------|----------|
-| `loadNotes()` | Parse active `.html`; move unparsable to Corrupted; return `{ notes, corrupted }` |
+| `loadNotes()` | Parse active `.html`; move unparseable/non-HTML files to Corrupted; unreadable files are reported via `failed` (not moved) and retried next load; returns `{ notes, corrupted, failed }`; a readdir failure rejects |
 | `saveNote(note)` | Validate id; sanitize title; collision-safe path; write `.tmp` then rename; delete old file only after success if path changed |
 | `deleteNote` | Move active → Trash (unique name); stamp the trash copy's mtime with the deletion time (retention clock); on stamp failure move it back and report |
 | `restoreNote` | Move Trash → active (unique name) |
 | `loadTrash` | Parse trash; `deletedAt` = trash-file mtime (set at deletion); a readdir failure rejects instead of reporting empty |
 | `permanentDelete` | Unlink trash file by id |
 | `emptyTrash` | Unlink all trash `.html` (Trash panel header button); returns `{success,count,failed}` — failure when any file could not be removed |
-| `loadCorrupted` / `restoreCorrupted` | List / recovery parse + new active note + delete source (UI: Settings → Note recovery) |
+| `loadCorrupted` / `restoreCorrupted` | List / recovery parse + new active note + delete source (UI: Settings → Note recovery); an unreadable corrupted file is listed as not recoverable; a readdir failure rejects |
 
 ---
 
@@ -438,7 +439,7 @@ Copies **active note `.html` only** (top-level under `notes/`) — not Trash, Co
 
 **Trash:** soft-delete moves (deletion time stamped on the trash copy); restore moves back; permanent delete unlinks; Empty Trash unlinks every trash `.html` (Trash panel header button: confirm → flush pending saves → `emptyTrash` IPC → info/error toast). Renderer prunes items whose deletion stamp is older than 35 days via `pruneExpiredTrashNotes` (failed removals are reported and retried on the next load). Empty Trash checks a fresh Trash listing for "already empty", and a partial failure keeps the remaining files listed. UI: restore, per-item permanent delete, Empty Trash, trash preview.
 
-**Corrupted:** unparsable active files moved during `loadNotes` (boot toast points to recovery). UI: **Settings → Note recovery** — list with per-item Restore; restore parses the file, writes a fresh active note with a new id, and deletes the corrupted source.
+**Corrupted:** active files that cannot be parsed (empty, or non-empty with no HTML structure) are moved to Corrupted during `loadNotes`; the boot toast points to recovery. Files that cannot be *read* (locked/AV/permissions) stay in place and are warned about, then retried next launch. UI: **Settings → Note recovery** — list with per-item Restore; restore parses the file, writes a fresh active note with a new id, and deletes the corrupted source.
 
 ---
 

@@ -106,7 +106,7 @@ Data under Electron’s user data directory:
 |------|----------|
 | `<userData>/notes/` | Active note HTML files |
 | `<userData>/notes/Trash/` | Soft-deleted notes |
-| `<userData>/notes/Corrupted/` | Active notes moved aside after parse failure |
+| `<userData>/notes/Corrupted/` | Notes moved aside when load finds them unreadable as notes (parse failure or no HTML at all) |
 | `<userData>/notes/images/` | Pasted image files |
 | `<userData>/notes/.backup/YYYY-MM-DD/` | Daily backup of active notes (complete only when every active note was copied) |
 | `<userData>/settings.json` | App settings |
