@@ -4,7 +4,7 @@ Architecture and implementation notes for engineers and coding agents.
 Operator-facing product behavior lives in **README.md**.
 
 **Version:** 4.0.0  
-**Docs refreshed:** 2026-08-30 from the current source tree.
+**Docs refreshed:** 2026-09-13 from the current source tree.
 
 Do not assume this document stays correct after code changes. Verify source and tests first; update this file when behavior changes.
 
@@ -135,6 +135,8 @@ Tags: `createTagsController` owns filter dropdown, bottom-bar selector, mini-dis
 
 Lists: notes/trash/corrupted row DOM and delegated `data-note-action` / `data-trash-action` / `data-corrupted-action` wiring live in the list controllers. Filter rules stay only in `notes-list.js` (`filterNotesForList`). App injects save/delete/restore/preview handlers so ticket 01 behaviour is unchanged.
 
+Failure visibility: `reportActionFailure(userMessage, detail)` (app.js) is the one user-visible failure path — console log plus the shared toast (`showNotification`). It covers note loads, Trash operations, image save/cleanup/open, external link open, settings apply, and backup runs. Deliberate console-only fallbacks (listed so a future agent does not mistake them for bugs): startup settings/dock-state load failures fall back to safe defaults, window-control IPC failures (minimize/close/maximize) leave the window unchanged, and the debounced background autosave error relies on the save indicator staying `unsaved` (the next edit/Ctrl+S/close retries it).
+
 ---
 
 ## Security and BrowserWindow
@@ -156,10 +158,11 @@ Renderer CSP (`src/index.html`):
 
 - `default-src 'self'`
 - `script-src 'self' 'unsafe-inline'`
-- `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`
-- `font-src 'self' https://fonts.gstatic.com`
+- `style-src 'self' 'unsafe-inline'`
+- `font-src 'self'`
+- `img-src 'self' data:`
 
-Font face: **IBM Plex Sans** from Google Fonts.
+Font face: **IBM Plex Sans**, self-hosted as `woff2` files under `src/fonts/` and declared in `src/styles/fonts.css` (`@font-face` with relative URLs). No network font source — the app works fully offline, and `test/architecture.test.js` asserts every referenced font file exists on disk.
 
 External open: `url-policy.js` / main allow only `http:` and `https:` before `shell.openExternal`; the renderer resolves the nearest anchor from the click target (`closest('a')` in `handleLinkClicks`), so clicking bold/italic text inside a link opens it too.  
 Image open: local paths and `file://` via `image-service.js` + path policy.
@@ -276,7 +279,7 @@ Owned by `src/main/note-format.js`.
 - Rejects corruption narrowly: empty files and non-empty files with no HTML tag at all fail; a valid document with an empty body stays a normal empty note
 - Filename or timestamp-derived IDs when needed
 
-`sanitizeFilename(title)`: strips invalid Windows chars/control chars, max 120 chars, default `Untitled.html`.
+`sanitizeFilename(title)`: strips invalid Windows chars/control chars, caps at `CONSTANTS.MAX_NOTE_TITLE_LENGTH` (120), default `Untitled.html`.
 
 ---
 
@@ -564,7 +567,6 @@ Manual checks still needed for UX, multi-monitor dock, and screen-share.
 ## Known Release Caveats
 
 - Unsigned installer.
-- External Google Fonts dependency (graceful offline fallback).
 - Capture protection is platform/pipeline dependent.
 - Backups cover active note HTML only.
 - Hard failures and external file interference can still lose data.

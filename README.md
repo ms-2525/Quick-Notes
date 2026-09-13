@@ -3,7 +3,7 @@
 Quick Notes is a local Windows/Electron note-taking app. It runs as a transparent floating window, can dock to the left or right edge of the screen, and stores notes as individual HTML files on the computer.
 
 **Version:** 4.0.0  
-**Docs refreshed:** 2026-09-05 from the current source tree.
+**Docs refreshed:** 2026-09-13 from the current source tree.
 
 If behavior and documentation ever conflict, treat **source code and tests** as the authority.
 
@@ -106,9 +106,9 @@ Data under Electron’s user data directory:
 |------|----------|
 | `<userData>/notes/` | Active note HTML files |
 | `<userData>/notes/Trash/` | Soft-deleted notes |
-| `<userData>/notes/Corrupted/` | Notes moved aside when load finds them unreadable as notes (parse failure or no HTML at all) |
+| `<userData>/notes/Corrupted/` | Notes moved aside when load finds they are not note files (no HTML structure). Files that cannot be read at all (locked, permissions) stay in place and are retried next launch. Recovery: Settings → Note recovery |
 | `<userData>/notes/images/` | Pasted image files |
-| `<userData>/notes/.backup/YYYY-MM-DD/` | Daily backup of active notes (complete only when every active note was copied) |
+| `<userData>/notes/.backup/YYYY-MM-DD/` | Daily backup of active notes (complete only when the app could read the notes folder and copy every active note) |
 | `<userData>/settings.json` | App settings |
 
 Each note is a full HTML document. Metadata (id, title, timestamps, pinned, tags) lives in escaped `note-*` meta tags. Body content is inside `<div class="note-content">…</div>`.
@@ -127,7 +127,9 @@ There is **no** JSON database for active notes.
 - Close: main sends `prepare-for-close` → renderer flushes saves → `close-ready` → AppBar release if needed → window closes.
 - If close hangs (no answer within ~8s, or you close again while waiting), the app force-exits after a best-effort AppBar release so you are not stuck always-on-top.
 - Settings and backups also use temp-then-rename patterns.
-- If an action fails (loading notes, moving to Trash, restoring, permanent delete, emptying the Trash, saving a pasted image, cleaning up images, opening a link), the app shows an on-screen message instead of failing silently.
+- Failures are surfaced on screen for: loading notes (unreadable or corrupted files are named in the message), Trash move/restore/permanent-delete/empty, saving a pasted image, cleaning up images, opening a link, changing settings, saving the note after a style change, and the daily backup.
+- **Clean Up images** (Settings) counts only the files it actually removed, and it runs after pending edits are flushed so a just-pasted image is already referenced on disk. If any note file cannot be read at that moment, it deletes nothing and reports the error.
+- A few background fallbacks stay deliberately quiet (terminal log only): if settings or dock state cannot be loaded at startup, the app falls back to safe defaults; a failed minimize/maximize request leaves the window as it was. A failed background autosave keeps the save indicator on “unsaved” and is retried on your next edit, Ctrl+S, or close.
 
 This suits normal single-user use. It does **not** guarantee recovery from hard power loss, OS crash, disk failure, antivirus interference, or manual file deletion.
 

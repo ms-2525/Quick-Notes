@@ -32,7 +32,7 @@ once in `AGENTS.md` → "Source of Truth".
 |--------|------|
 | `note-repository.js` | Note/Trash/Corrupted file mutations (serialized via injected queue) |
 | `note-format.js` | Note HTML parse/serialize (metadata + body) |
-| `backup-service.js` | Daily active-note backup; day marked complete only when every file copied |
+| `backup-service.js` | Daily active-note backup; day marked complete only when the notes folder was readable and every file copied |
 | `image-service.js` | Pasted-image save/list/delete under the images dir; one-time legacy image-folder migration |
 | `image-path-policy.js` | Safe local/file URL rules for images |
 | `file-utils.js` | File exists, unique filename, note-file lookup |
@@ -86,7 +86,7 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
 
 ## Gold-Standard Siblings (reuse these — do not fork)
 
-- **Notifications** (user-visible failures): `showNotification` in `app.js`; report failures through the `reportActionFailure(message, error)` wrapper (log + toast) — never console-only, never a second toast widget. `saveImage` returning `null` and `openPath` returning an error string are failures, not success.
+- **Notifications** (user-visible failures): `showNotification` in `app.js`; report failures through the `reportActionFailure(message, error)` wrapper (log + toast) — never console-only, never a second toast widget. `saveImage` returning `null` and `openPath` returning an error string are failures, not success. Deliberate console-only exceptions (do not “fix” them): startup settings/dock-state load falls back to safe defaults, window-control IPC failures leave the window unchanged, and a background autosave failure leaves the save indicator on `unsaved` for the next retry — full list in `TECHNICAL_REFERENCE.md` → Renderer UI Architecture.
 - **Note lists**: `createNotesListController` (`notes-list.js`) / `createTrashListController` (`trash-list.js`) / `createCorruptedListController` (`corrupted-list.js` — Settings → Note recovery; keeps the Settings-card chrome, owns `formatByteSize`).
 - **Empty note / title rules**: `normalizeEmptyHtml`, `sanitizeNoteTitle`, `titleCounterState` (`renderer/note-text.js`, also imported by `tiptap-editor.js`) — never reimplement in the orchestrator.
 - **Anchored popups**: `computeAnchoredPopupPosition` (`renderer/popup-position.js`). Colour palette, tag selector, tooltip and the table context menu all place through it; stacking lives in tokens.css (`--z-popup` for popups, `--z-tooltip` above them) — never inline z-index.
