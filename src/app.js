@@ -488,6 +488,10 @@ const settingsController = createSettingsController({
             'error'
         );
     },
+    onNoteSaveError: error => reportActionFailure(
+        'Could not save the note after changing the editor style.',
+        error
+    ),
     onOpenDataFolderError: error => reportActionFailure('Could not open the notes folder.', error),
     onCleanupError: error => reportActionFailure('Could not clean unused images.', error),
     onLoadDataPathError: error => console.error('Failed to load data path:', error),
@@ -2485,6 +2489,14 @@ async function togglePin(noteId, event) {
     if (event) event.stopPropagation();
     const note = getNoteById(noteId);
     if (!note || isNoteDeleted(note)) return;
+
+    // A debounced save may be pending. Write it first so the pin cannot race
+    // another write of the same note (both go through the same save path).
+    if (!(await flushPendingSave())) {
+        notifyFlushFailure();
+        return;
+    }
+
     // Optimistic flip for an instant star; on save failure the values below
     // are reverted so the list never shows a pin state that is not on disk.
     const previousPinned = note.pinned;
@@ -2496,7 +2508,7 @@ async function togglePin(noteId, event) {
     }
     renderNotesList();
     try {
-        const result = await callApi('saveNote', note);
+        const result = await saveNoteById(note.id);
         if (!result?.success) {
             throw new Error(result?.error || 'Pin save was not successful');
         }

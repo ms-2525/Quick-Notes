@@ -38,7 +38,7 @@ once in `AGENTS.md` → "Source of Truth".
 | `file-utils.js` | File exists, unique filename, note-file lookup |
 | `dock-service.js` | Windows AppBar register/release; dock/undock window state (bounds, resizable, always-on-top, capture protection) |
 | `dock-layout.js` | Pure dock geometry: `clampDockWidth`, floating/docked bounds |
-| `window-bounds.js` | Pure initial/resize bounds math (position snapping, visibility checks) |
+| `window-bounds.js` | Pure initial/resize bounds math (position snapping, visibility checks, floating-position save guard) |
 | `peek-layout.js` | Pure peek collapsed/expanded bounds math + glide math (`easeOutCubic`, `interpolateBounds`) |
 | `peek-service.js` | Peek state machine: collapse on blur, hover expand (never focuses), pin while focused |
 | `always-on-top-service.js` | Pinned-window z-order: re-assert on blur/focus/restore so the taskbar cannot bury it |

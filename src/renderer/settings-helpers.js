@@ -120,6 +120,7 @@ function createSettingsController({
     getBackupStatus,
     hasGetBackupStatus,
     onUpdateError,
+    onNoteSaveError,
     onOpenDataFolderError,
     onCleanupError,
     onLoadDataPathError,
@@ -301,7 +302,14 @@ function createSettingsController({
 
         const note = getCurrentNote?.();
         if (note && (partialSettings?.fontSize || partialSettings?.fontColor)) {
-            await saveCurrentNote?.();
+            // The note write must never reject out of a fire-and-forget
+            // settings update: report the failure through the injected handler
+            // (standard error toast) and leave update() resolved.
+            try {
+                await saveCurrentNote?.();
+            } catch (error) {
+                onNoteSaveError?.(error);
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
+    canPersistFloatingPosition,
     computeResizeBounds,
     isWindowVisibleOnDisplays,
     resolveInitialWindowBounds,
@@ -164,4 +165,13 @@ test('resolveStrandedWindowBounds returns null without a fallback work area', ()
         ),
         null
     );
+});
+test('canPersistFloatingPosition refuses a docked or destroyed window', () => {
+    // The debounced position save re-checks at fire time: a dock inside the
+    // debounce window must never store AppBar bounds as the floating position.
+    assert.equal(canPersistFloatingPosition({}), true);
+    assert.equal(canPersistFloatingPosition({ hasWindow: true, isDocked: false, isDestroyed: false }), true);
+    assert.equal(canPersistFloatingPosition({ isDocked: true }), false);
+    assert.equal(canPersistFloatingPosition({ isDestroyed: true }), false);
+    assert.equal(canPersistFloatingPosition({ hasWindow: false }), false);
 });

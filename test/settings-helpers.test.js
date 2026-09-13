@@ -142,6 +142,39 @@ test('createSettingsController update saves current note when font changes', asy
     assert.equal(saved, 1);
 });
 
+test('createSettingsController reports a failed font-change note save without rejecting', async () => {
+    let settings = { ...baseSettings };
+    const failures = [];
+    const controller = createSettingsController({
+        getDom: () => ({}),
+        getSettings: () => settings,
+        setSettings: next => {
+            settings = next;
+        },
+        isDocked: () => false,
+        normalizeSettings: value => value,
+        clampNumber: (v, min, max) => Math.min(max, Math.max(min, v)),
+        transparencyLimits: { min: 0, max: 90 },
+        minFloatingWidth: 240,
+        minFloatingHeight: 200,
+        updateSettingsRemote: async partial => ({ settings: { ...settings, ...partial } }),
+        applyDockLayout: () => {},
+        getCurrentNote: () => ({ id: 1 }),
+        saveCurrentNote: async () => {
+            throw new Error('simulated locked note');
+        },
+        openDataFolder: async () => {},
+        cleanupImages: async () => ({ success: true, deleted: 0, total: 0 }),
+        getDataPath: async () => null,
+        hasGetDataPath: () => false,
+        onNoteSaveError: error => failures.push(error.message),
+    });
+
+    await controller.update({ fontSize: 19 });
+    assert.deepEqual(failures, ['simulated locked note']);
+    assert.equal(settings.fontSize, 19);
+});
+
 test('createSettingsController keeps prior settings when remote save fails', async () => {
     let settings = { ...baseSettings };
     let errors = 0;

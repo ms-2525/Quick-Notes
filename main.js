@@ -12,6 +12,7 @@ const { createSettingsApplier } = require('./src/main/settings-apply.js');
 const { createSerialQueue } = require('./src/main/serial-queue.js');
 const { registerIpcHandlers } = require('./src/main/register-ipc.js');
 const {
+    canPersistFloatingPosition,
     computeResizeBounds,
     resolveInitialWindowBounds,
     resolveStrandedWindowBounds
@@ -605,7 +606,12 @@ function createWindow() {
         if (!mainWindow || dockState.isDocked) return;
         if (savePositionTimer) clearTimeout(savePositionTimer);
         savePositionTimer = setTimeout(() => {
-            if (!mainWindow) return;
+            // Re-check at fire time: the debounce window can span a dock/close.
+            if (!canPersistFloatingPosition({
+                hasWindow: Boolean(mainWindow),
+                isDocked: dockState.isDocked,
+                isDestroyed: mainWindow ? mainWindow.isDestroyed() : false,
+            })) return;
             const bounds = mainWindow.getBounds();
             currentSettings.windowX = bounds.x;
             currentSettings.windowY = bounds.y;

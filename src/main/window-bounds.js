@@ -148,7 +148,18 @@ function resolveStrandedWindowBounds(bounds, displays, fallbackWorkArea, margin 
     };
 }
 
+/**
+ * Whether a debounced window-position save may persist the current bounds as
+ * the floating position. Re-checked when the timer fires: docking (or a
+ * destroyed window) inside the debounce window must not store AppBar bounds
+ * as the floating position.
+ */
+function canPersistFloatingPosition({ hasWindow = true, isDocked = false, isDestroyed = false } = {}) {
+    return Boolean(hasWindow) && !isDocked && !isDestroyed;
+}
+
 module.exports = {
+    canPersistFloatingPosition,
     computeResizeBounds,
     isWindowVisibleOnDisplays,
     resolveInitialWindowBounds,

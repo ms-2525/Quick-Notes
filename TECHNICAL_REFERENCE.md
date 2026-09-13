@@ -82,7 +82,7 @@ Services under `src/main/`:
 | `settings-apply.js` | UPDATE_SETTINGS pipeline: normalize/merge → pin/capture/peek → docked AppBar reposition with full rollback → persist with rollback; owns the user-facing settings error strings |
 | `dock-service.js` | AppBar dock/undock/reposition/unregister |
 | `dock-layout.js` | Pure dock/floating geometry |
-| `window-bounds.js` | Floating placement and resize bounds; stranded-window rescue bounds after a display is removed |
+| `window-bounds.js` | Floating placement and resize bounds; stranded-window rescue bounds after a display is removed; fire-time floating-position save guard |
 | `peek-layout.js` | Pure peek geometry: collapsed/expanded bounds clamped to the work area; glide math (`easeOutCubic`, `interpolateBounds`) |
 | `peek-service.js` | Peek state machine: collapse on blur (200 ms grace), hover expand without focus, pin while focused; cancellable window-bounds glide between the shapes |
 | `always-on-top-service.js` | Window pin state: applies `ALWAYS_ON_TOP_LEVEL` ('screen-saver' — above the taskbar), re-asserts on blur/focus/restore; no-ops while docked/minimized/unpinned |

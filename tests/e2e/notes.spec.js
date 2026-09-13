@@ -99,4 +99,28 @@ test.describe('Note CRUD', () => {
         await expect(row).toHaveClass(/pinned/);
         await expect(row.locator('.note-pin-btn')).toHaveText('★');
     });
+
+    test('pinning right after typing keeps both the star and the text on disk', async ({ session }) => {
+        let { page } = session;
+
+        await session.createNote('Pin race', 'start');
+        const editable = page.locator('#editor [contenteditable="true"]');
+        await editable.click();
+        await page.keyboard.press('End');
+        await page.keyboard.type(' typed'); // debounce pending when the pin is clicked
+
+        await session.openNotesPanel();
+        const row = session.noteRow('Pin race');
+        await row.hover();
+        await row.locator('[data-note-action="pin"]').click();
+        await expect(row).toHaveClass(/pinned/);
+
+        // Both writes settle on one path: restart and verify disk state.
+        await session.restart();
+        ({ page } = session);
+        await session.openNotesPanel();
+        await expect(session.noteRow('Pin race')).toHaveClass(/pinned/, { timeout: 15_000 });
+        await session.noteRow('Pin race').click();
+        await expect(page.locator('#editor .ProseMirror')).toContainText('start typed');
+    });
 });
