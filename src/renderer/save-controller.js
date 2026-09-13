@@ -4,6 +4,8 @@
  *
  * Dirty-during-save contract:
  * - Pending is claimed (cleared) before each write so concurrent edits re-mark dirty.
+ * - The claimed id is passed to saveNote, so the write persists that exact note —
+ *   never "whatever note is current" after a switch or a failed flush.
  * - After a write, if pending was re-set, another write runs before "saved".
  * - "saved" is only emitted when nothing is pending after the write(s).
  */
@@ -42,7 +44,7 @@ function createSaveController({
                     setPendingNoteId(null);
                     onSaving?.();
                     try {
-                        await saveNote();
+                        await saveNote(claimedId);
                         wrote = true;
                     } catch (error) {
                         // Restore only if the caller did not re-mark dirty meanwhile.

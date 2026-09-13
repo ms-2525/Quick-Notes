@@ -305,12 +305,15 @@ Single pending-save model (`src/renderer/save-controller.js` + `state.pendingSav
 3. On content change: bump `updatedAt`, set `pendingSaveNoteId`, mark unsaved, schedule save (`SAVE_DEBOUNCE_MS`)
 4. Title input uses the **same** pending id + debounce; title blur only flushes that path (no separate save/clear-dirty)
 5. Tag add/remove/create marks `pendingSaveNoteId` and flushes through the same controller (no direct file write side path)
-6. Controller claim-before-write: clears pending before `saveNote`, so edits mid-write re-set pending; loops until clean before emitting “saved”
-7. `saveCurrentNote` → `saveNoteToFile` → `electronAPI.saveNote` → `noteRepository.saveNote`; filename collision renames sync the title field
+6. Controller claim-before-write: clears pending before calling `saveNote(claimedId)`, so edits mid-write re-set pending; loops until clean before emitting “saved”
+7. `saveNote(claimedId)` → `saveNoteById(noteId)` → `saveNoteToFile(note)` → `electronAPI.saveNote` → `noteRepository.saveNote` — the write always persists the **claimed** note from `state.notes`, never “whatever note is current”. Filename-collision title sync applies to the saved note, and only touches the on-screen title/counter when it is the current note
+8. A failed write restores the claimed id; a later flush (next edit, Ctrl+S, close) retries that same note even after the user switched notes or created a new one
 
 `flushPendingSave()`: clear timer, chain dirty save, await full chain — used before create/switch/delete/close and after tag mutations.
 
-Delete: `flushPendingSave()` then `discardPendingIf(noteId)` so a later queue tick cannot recreate a just-trashed file.
+Delete: `flushPendingSave()`; a failed flush **aborts the delete** with the standard warning (the note and its pending edits stay), otherwise `discardPendingIf(noteId)` so a later queue tick cannot recreate a just-trashed file.
+
+Ctrl+S: retries a claimed non-current note first, then captures and flushes the current note — it can never overwrite another note's claim.
 
 Timer and promise queue live only inside the save controller — not on `state`.
 

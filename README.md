@@ -119,6 +119,7 @@ There is **no** JSON database for active notes.
 
 - Renderer saves are debounced (1500 ms) and serialized on one pending-save path (body, title blur, tags, Ctrl+S, delete, close).
 - Edits during an in-flight write stay dirty until the newer content is written; the UI does not show “saved” early.
+- After a failed save, the pending changes stay attached to that note: switching, creating, Ctrl+S or closing retries the note that actually has unsaved edits — nothing is silently discarded or saved against the wrong note. Deleting after a failed save is refused with a warning instead of dropping the edits.
 - `flushPendingSave()` runs before create/switch/delete and safe app close.
 - Main-process note mutations go through a serial queue.
 - Saves write a temp file, then rename; old files are removed only after a successful new write (including title/filename changes).

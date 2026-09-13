@@ -324,7 +324,8 @@ const saveController = createSaveController({
     setPendingNoteId: noteId => {
         state.pendingSaveNoteId = noteId;
     },
-    saveNote: () => saveCurrentNote(),
+    // The queue passes the claimed note id; the write persists that note.
+    saveNote: noteId => saveNoteById(noteId),
     onSaving: () => updateSaveIndicator('saving'),
     onSaved: () => {
         updateSaveIndicator('saved');
@@ -2438,7 +2439,12 @@ async function deleteNote(noteId, event) {
 
     // Ensure all queued writes are flushed before moving files to trash.
     // This avoids save-vs-delete races that can re-create a just-deleted file.
-    await flushPendingSave();
+    // If the flush fails, abort the delete: discarding the pending edits now
+    // would lose them with no warning.
+    if (!(await flushPendingSave())) {
+        notifyFlushFailure();
+        return;
+    }
 
     // Drop leftover pending for this note so a later queue tick cannot recreate it.
     saveController.discardPendingIf(noteId);
@@ -2803,9 +2809,20 @@ async function flushPendingSave() {
     return saveController.flushPendingSave();
 }
 
-/** Immediate save (Ctrl+S): pull latest editor content, then flush. */
+/** Immediate save (Ctrl+S): retry any claimed note first, then flush the current one. */
 async function saveNow() {
     if (state.isTrashPreviewing) return false;
+
+    // A failed save of another note is still claimed by the queue. Ctrl+S must
+    // not overwrite that claim with the current note — retry the claimed note
+    // first, and only then save the note on screen.
+    if (state.pendingSaveNoteId && state.pendingSaveNoteId !== state.currentNoteId) {
+        if (!(await flushPendingSave())) {
+            showNotification('Could not save this note.', 'error');
+            return false;
+        }
+    }
+
     const current = getCurrentNote();
     if (!current) return false;
 
@@ -2911,12 +2928,20 @@ async function saveNoteToFile(note) {
     }
 }
 
-async function saveCurrentNote() {
-    const note = getCurrentNote();
+/**
+ * Persist one specific note by id — the save queue's write step. Never
+ * resolves "the current note": a failed save of note A must retry A even
+ * after the user switched notes or created a new one.
+ */
+async function saveNoteById(noteId) {
+    const note = getNoteById(noteId);
+    if (!note || isNoteDeleted(note)) return null;
+
     const result = await saveNoteToFile(note);
 
-    // If the repo chose a unique filename (collision), keep the title field in sync.
-    if (result?.filename && note) {
+    // If the repo chose a unique filename (collision), keep the title in sync —
+    // but only touch the on-screen title/counter when this is the current note.
+    if (result?.filename) {
         const filenameWithoutExt = result.filename.replace(/\.html$/i, '');
         if (filenameWithoutExt !== note.title) {
             note.title = filenameWithoutExt;
@@ -2928,6 +2953,12 @@ async function saveCurrentNote() {
     }
 
     return result;
+}
+
+async function saveCurrentNote() {
+    const note = getCurrentNote();
+    if (!note) return null;
+    return saveNoteById(note.id);
 }
 
 function showSaveError() {

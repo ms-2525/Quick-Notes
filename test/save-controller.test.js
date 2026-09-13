@@ -17,8 +17,9 @@ function createHarness(overrides = {}) {
         setPendingNoteId: value => {
             pendingId = value;
         },
-        saveNote: async () => {
+        saveNote: async noteId => {
             saveCount += 1;
+            overrides.onSaveNote?.(noteId);
             savedSnapshots.push(overrides.getContent ? overrides.getContent() : pendingId);
             if (overrides.holdSave) {
                 saveGate = new Promise(resolve => {
@@ -88,6 +89,48 @@ test('save controller keeps pending id when save fails', async () => {
     assert.ok(h.events.includes('unsaved'));
     assert.ok(h.events.includes('error'));
     assert.ok(!h.events.includes('saved'));
+});
+
+test('save controller passes the claimed note id into the write', async () => {
+    const written = [];
+    const h = createHarness({
+        initialPendingId: 41,
+        debounceMs: 5,
+        onSaveNote: noteId => written.push(noteId),
+    });
+
+    await h.controller.enqueuePendingSave();
+    assert.deepEqual(written, [41]);
+});
+
+test('a failed save retries the claimed note, never the note the user switched to', async () => {
+    let pendingId = 7;
+    const written = [];
+    let failuresLeft = 1;
+    const controller = createSaveController({
+        debounceMs: 5,
+        getPendingNoteId: () => pendingId,
+        setPendingNoteId: value => {
+            pendingId = value;
+        },
+        saveNote: async noteId => {
+            written.push(noteId);
+            if (failuresLeft > 0) {
+                failuresLeft -= 1;
+                throw new Error('simulated lock');
+            }
+        },
+    });
+
+    // First flush fails; the flush contract keeps note 7 claimed.
+    assert.equal(await controller.flushPendingSave(), false);
+    assert.equal(pendingId, 7);
+
+    // The user switched to note 9; a later flush (Ctrl+S/close) must still
+    // write note 7 — the note that actually has unsaved changes.
+    assert.equal(await controller.flushPendingSave(), true);
+    assert.deepEqual(written, [7, 7]);
+    assert.equal(pendingId, null);
 });
 
 test('content changes while a save is in flight re-save and do not show saved early', async () => {
