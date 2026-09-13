@@ -49,8 +49,8 @@ function fakeWindow({ focused = true, maximized = false, minimized = false } = {
         getContentBounds: () => ({ ...bounds }),
         setBounds: (next) => Object.assign(bounds, next),
         // Recorded so tests can pin the minimum-size contract: the expand
-        // settle and the instant dock expand must hand the floating
-        // minimums back.
+        // settle (or a cancelled glide) must hand the floating minimums
+        // back; while docked the service must not touch them at all.
         setMinimumSize: (width, height) => minSizeCalls.push([width, height]),
         minSizeCalls,
     };
@@ -160,7 +160,7 @@ test('peek disabled: blur does nothing', async () => {
     assert.equal(service.getState().collapsed, false);
 });
 
-test('docked: blur never collapses and a peeked strip is force-expanded on dock', async () => {
+test('docked: blur never collapses and a peeked strip hands over to the docked shape', async () => {
     const win = fakeWindow({ focused: false });
     const { service } = makeService({ win, docked: true });
     service.handleWindowBlur();
@@ -173,10 +173,18 @@ test('docked: blur never collapses and a peeked strip is force-expanded on dock'
     second.service.handleWindowBlur();
     await sleep(40);
     assert.equal(second.service.getState().collapsed, true);
+    // The real order: runDockAttempt registers the AppBar and applies its
+    // approved (docked) bounds BEFORE main.js calls handleDockChanged.
+    const dockedShape = { x: 1560, y: 0, width: 360, height: 1040 };
+    second.win.setBounds(dockedShape);
     second.flags.docked = true; // the dock engages while the strip is showing
     second.service.handleDockChanged();
     assert.equal(second.service.getState().collapsed, false);
-    assert.equal(second.win.getBounds().height, 500);
+    assert.deepEqual(
+        second.win.getBounds(),
+        dockedShape,
+        'the docked shape wins — peek must not write floating bounds over it'
+    );
     assert.deepEqual(second.events, [true, false]);
 });
 
@@ -495,34 +503,66 @@ test('style flip mid-collapse kills the stale tween and flushes the pending broa
     assert.equal(service.getState().collapsed, true);
 });
 
-test('dock engaging mid-glide takes the geometry over instantly', async () => {
+test('dock engaging mid-glide cancels the glide — the docked geometry wins', async () => {
     const { win, service, events, flags } = makeService({ constants: ANIMATED_CONSTANTS });
     win.focused = false;
     service.handleWindowBlur();
     await sleep(200); // fully collapsed
     service.handlePointerEnter(); // expand glide in flight
+    const minCallsBefore = win.minSizeCalls.length;
+    // The real order: the AppBar applies its approved (docked) bounds before
+    // main.js calls handleDockChanged.
+    const dockedShape = { x: 1560, y: 0, width: 360, height: 1040 };
+    win.setBounds(dockedShape);
     flags.docked = true;          // the AppBar claims the geometry mid-glide
     service.handleDockChanged();
-    assert.equal(service.getState().collapsed, false);
-    // The second `false` is the dock-handover expansion re-broadcast: the
-    // mid-glide expand never finished, so the dock engage expands instantly.
-    // A duplicate `false` is harmless — the renderer class flip is idempotent.
-    assert.deepEqual(events, [true, false, false]);
-    // `instant` must mean instant: the full bounds land in this same tick,
-    // with no glide left for the AppBar resize to fight.
+    assert.equal(service.getState().collapsed, false, 'no stale collapse state under the dock');
+    assert.deepEqual(events, [true, false], 'the expand broadcast already happened');
+    // The docked shape must survive: an instant floating expand here (the old
+    // handover) wrote 360x500 over the AppBar geometry.
     assert.deepEqual(
         win.getBounds(),
-        { x: 100, y: 100, width: 360, height: 500 },
-        'docked expand applies the full bounds synchronously'
+        dockedShape,
+        'no floating-bounds write lands while docked'
     );
+    assert.equal(
+        win.minSizeCalls.length,
+        minCallsBefore,
+        'the dock owns the minimum size while docked — peek does not touch it'
+    );
+    await sleep(200);
+    assert.deepEqual(win.getBounds(), dockedShape, 'no peek glide ticks under the dock');
+});
+
+test('an external move mid-glide cancels the tween and the window stays where it was moved', async () => {
+    const { win, service, events } = makeService({ constants: ANIMATED_CONSTANTS });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(30); // strip glide mid-flight
+    const moved = { x: 500, y: 500, width: 300, height: 300 };
+    win.setBounds(moved); // user drag / reset-size / display rescue
+    await sleep(150);     // the tween would have written several frames by now
+    assert.deepEqual(win.getBounds(), moved, 'the tween never writes over the move');
+    assert.equal(service.getState().collapsed, true);
+    assert.deepEqual(events, [true], 'the collapse broadcast still lands at the cancel');
+});
+
+test('an external move mid-expand cancels the tween and restores the floating minimums', async () => {
+    const { win, service } = makeService({ constants: ANIMATED_CONSTANTS });
+    win.focused = false;
+    service.handleWindowBlur();
+    await sleep(200); // fully collapsed
+    service.handlePointerEnter(); // expand glide in flight
+    await sleep(20);  // at least one tween frame written
+    const moved = { x: 700, y: 700, width: 320, height: 240 };
+    win.setBounds(moved);
+    await sleep(150);
+    assert.deepEqual(win.getBounds(), moved, 'the tween never writes over the move');
     assert.deepEqual(
         win.minSizeCalls.at(-1),
         [200, 320],
-        'floating minimums are restored the moment the dock takes over'
+        'the floating floor is restored once the glide is cancelled'
     );
-    const handedOver = win.getBounds();
-    await sleep(200);
-    assert.deepEqual(win.getBounds(), handedOver, 'no peek glide ticks under the dock');
 });
 
 test('dispose cancels an in-flight glide', async () => {

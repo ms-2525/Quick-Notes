@@ -153,6 +153,7 @@ The titlebar buttons never shrink or clip — they keep their size, and when the
 - Hovering the strip expands the window again **without** giving it keyboard focus.
 - Hover detection works even over the strip's drag region: the main process polls the real cursor position, so no mouse events are required.
 - Clicking the window pins it open (focused) until focus is lost once more.
+- The collapse/expand glide never fights you: dragging or resizing the window while it is gliding stops the animation — your move stays where you put it.
 - The window never collapses while docked, maximized/minimized, or while the pointer is inside it.
 - With focus mode active, the collapsed strip shows the **note title** as its bar (same left-aligned font as normal mode; horizontally scrollable when very long). That title is a **drag handle** — grab the strip to move the window. While focus mode and peek are both on, the title cannot be renamed from the strip; rename in normal mode (leave focus mode with `F11`/`Esc` first).
 - With **Settings → Peek Mode → Collapsed Style → App icon**, the window collapses to a 44 px square showing the **real app icon** (the same image the taskbar uses). The icon is a drag handle — grab it to move the window — and hovering it expands the window; the note content fades back in once the expand glide settles.

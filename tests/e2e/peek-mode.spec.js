@@ -17,6 +17,47 @@ const NOTE_WINDOW_URL_MARKER = 'index.html';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
+ * Reads the full window rect {x, y, width, height} from the main process.
+ * `getWindowBounds` above deliberately keeps only the size for the height
+ * assertions; settling needs the position too (a glide also moves x/y when
+ * the expanded bounds are clamped to the work area).
+ */
+async function getWindowRect(session) {
+    return session.electronApp.evaluate(({ BrowserWindow }, urlMarker) => {
+        const all = BrowserWindow.getAllWindows();
+        const win = all.find(
+            (w) => w.webContents && w.webContents.getURL().includes(urlMarker)
+        ) || all[0];
+        return win ? win.getBounds() : null;
+    }, NOTE_WINDOW_URL_MARKER);
+}
+
+/**
+ * Waits until the window rect holds still — i.e. any in-flight peek glide has
+ * settled — before a test parks or moves the window. Moving mid-glide used to
+ * race the tween's next frame, which wrote the stale position back and made
+ * the OS-cursor hover miss the strip (the observed flake). Production code
+ * also cancels a glide on external moves now; this wait keeps the spec
+ * deterministic either way, because the move is issued only at the settle.
+ */
+async function waitForWindowSettle(session, { stableSamples = 2, timeoutMs = 5000 } = {}) {
+    const sameRect = (a, b) =>
+        a && b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+    let previous = await getWindowRect(session);
+    let stable = 0;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        await sleep(50);
+        const current = await getWindowRect(session);
+        stable = sameRect(previous, current) ? stable + 1 : 0;
+        if (stable >= stableSamples) return current;
+        previous = current;
+    }
+    throw new Error('waitForWindowSettle: window bounds never stabilized');
+}
+
+/**
  * The main process polls the REAL OS cursor while peek mode is on (drag
  * regions never deliver DOM events, so polling is the only reliable hover
  * signal there). If the physical cursor happens to sit over the window during
@@ -24,6 +65,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * park the window far away from the cursor to make collapse deterministic.
  */
 async function dodgeOsCursor(session) {
+    await waitForWindowSettle(session);
     await session.electronApp.evaluate(({ BrowserWindow, screen }, urlMarker) => {
         const win = BrowserWindow.getAllWindows().find(
             (w) => w.webContents && w.webContents.getURL().includes(urlMarker)
@@ -412,6 +454,9 @@ test.describe('Peek mode', () => {
         await blurWindow(session);
         await expect.poll(async () => (await getWindowBounds(session)).height).toBeLessThanOrEqual(60);
         await unpinCursorFeed(session);
+        // Only move the window once the collapse glide has fully settled:
+        // a mid-glide move would race (and previously clobber) the tween.
+        await waitForWindowSettle(session);
 
         // Slide the collapsed strip under the REAL OS cursor instead of
         // moving the virtual pointer: over the strip's drag region no DOM
@@ -522,6 +567,9 @@ test.describe('Peek mode', () => {
         // window size, so the parked window cannot contain the cursor).
         await dodgeOsCursor(session);
         await unpinCursorFeed(session);
+        // The icon must sit still under the cursor before the window is
+        // moved onto it — a mid-glide move would race the tween.
+        await waitForWindowSettle(session);
 
         // Expand by hover. Drag regions never deliver DOM events, so the
         // OS-cursor poll is the feed that sees the pointer over the icon —

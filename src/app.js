@@ -1980,8 +1980,8 @@ function setPeekCollapsed(collapsed) {
 // same constant the main tween runs on — one shared clock, they cannot drift)
 // and swaps the UI in at the settle, where layout.css fades it in via
 // .peek-reveal. Collapse keeps the immediate flip: the icon pops in at once
-// while the window glides onto it. Docked expands are excluded — the dock
-// hands the geometry over instantly, so there is no glide to wait for.
+// while the window glides onto it. Docked expands are excluded — the AppBar
+// owns the geometry there, so there is no glide to wait for.
 let peekRevealTimer = 0;
 
 function handlePeekStateChange(collapsed) {

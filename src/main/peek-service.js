@@ -18,15 +18,22 @@
  * and collapsed shapes over TIMING.PEEK_ANIMATION_MS (peek-layout.js owns the
  * pure interpolation math) — easeOutCubic both ways (instant reaction, gentle
  * landing; an ease-in-out expand read as lag at this duration). The tween is
- * a visual layer on top of the state
- * machine — `collapsed` flips the moment a decision is made, and any new
- * decision (focus returns, pointer re-enters, dock engages, style flip)
- * cancels the in-flight tween and re-targets the window. With the timing
- * constant absent the tween collapses to a synchronous setBounds — what the
- * unit tests and the docked instant expand rely on; the style-flip reshape
- * applies its bounds directly. The tween never layers Electron's own
- * setBounds animate flag on top: the glide owns the motion, and `instant`
- * must mean instant on every platform.
+ * a visual layer on top of the state machine — `collapsed` flips the moment
+ * a decision is made, and any new decision (focus returns, pointer
+ * re-enters, dock engages, style flip)
+ * cancels the in-flight tween and re-targets the window. The glide also
+ * yields to the outside world: it verifies the live bounds against its own
+ * last frame on every tick, so an external move (user drag, reset-size,
+ * display rescue, AppBar) cancels it and the window stays where it was
+ * moved. With the timing constant absent the tween collapses to a
+ * synchronous setBounds — what the unit tests rely on; the style-flip
+ * reshape applies its bounds directly. The tween never layers Electron's
+ * own setBounds animate flag on top: the glide owns the motion.
+ *
+ * While docked, the AppBar owns the window geometry and the minimum size
+ * outright: the dock service applies them (runDockAttempt / exitDockMode)
+ * before peek's handleDockChanged runs, and peek never writes floating
+ * bounds or minimums on top — it only drops its collapsed presentation.
  *
  * The renderer broadcast (peek-state-changed) is timed per style:
  *  - `icon`: broadcast immediately — the icon is a fixed-size square, so it
@@ -127,30 +134,58 @@ function createPeekService({
     }
 
     /**
+     * True when the live bounds no longer match the last frame the tween
+     * itself wrote — i.e. something else moved the window (user drag,
+     * reset-size, display rescue, AppBar). The 1px tolerance absorbs
+     * whole-pixel rounding; the tween's own writes can never look external.
+     */
+    function boundsMovedExternally(live, lastWritten) {
+        const tolerance = 1;
+        return (
+            Math.abs(live.x - lastWritten.x) > tolerance ||
+            Math.abs(live.y - lastWritten.y) > tolerance ||
+            Math.abs(live.width - lastWritten.width) > tolerance ||
+            Math.abs(live.height - lastWritten.height) > tolerance
+        );
+    }
+
+    /**
      * Glide the window from `from` to `to`. Without an animation duration the
      * target applies synchronously and `onDone` runs inline — the behavior
-     * every unit test and the docked instant expand expects. `onDone` fires
-     * exactly once, after the final bounds are set.
+     * every unit test expects. `onDone` fires
+     * exactly once, after the final bounds are set. An external move between
+     * ticks cancels the glide instead: `onExternalMove` runs (non-geometry
+     * settle side effects) and the window stays where it was moved.
      *
      * Bounds are written with plain setBounds on purpose: Electron's own
      * `animate` flag (a macOS-only OS animation) must never be layered on
-     * top of this tween — it would double-animate every tick, and the docked
-     * handover exists precisely so no other animation fights the AppBar
-     * resize. `instant` has to mean instant on every platform.
+     * top of this tween — it would double-animate every tick.
      */
-    function animateWindowBounds(win, kind, from, to, onDone, { instant = false } = {}) {
+    function animateWindowBounds(win, kind, from, to, onDone, { onExternalMove } = {}) {
         cancelAnimation();
         if (!win || win.isDestroyed()) return;
-        const durationMs = instant ? 0 : peekAnimationMs();
+        const durationMs = peekAnimationMs();
         if (durationMs <= 0) {
             win.setBounds(to);
             onDone();
             return;
         }
         const startedAt = Date.now();
+        // The last frame this tween wrote. Seeded from the live bounds the
+        // caller measured a moment ago.
+        let lastWritten = win.getBounds();
         const tick = () => {
             if (!win || win.isDestroyed()) {
                 cancelAnimation();
+                return;
+            }
+            const live = win.getBounds();
+            if (boundsMovedExternally(live, lastWritten)) {
+                // Someone else owns the window now. Never write another
+                // frame — the live bounds are the new truth — but still
+                // settle the tween's non-geometry side effects.
+                cancelAnimation();
+                onExternalMove?.();
                 return;
             }
             const progress = Math.min(1, (Date.now() - startedAt) / durationMs);
@@ -161,6 +196,7 @@ function createPeekService({
             // open must answer as immediately as the blur collapse does.
             const eased = easeOutCubic(progress);
             win.setBounds(interpolateBounds(from, to, eased));
+            lastWritten = win.getBounds();
             if (progress >= 1) {
                 cancelAnimation();
                 win.setBounds(to);
@@ -290,11 +326,16 @@ function createPeekService({
         } else {
             notifyPending = true;
         }
-        animateWindowBounds(win, 'collapse', win.getBounds(), target, () => {
+        const flushPendingCollapseBroadcast = () => {
             if (notifyPending) {
                 notifyPending = false;
                 notify();
             }
+        };
+        animateWindowBounds(win, 'collapse', win.getBounds(), target, flushPendingCollapseBroadcast, {
+            // An external move cancels the glide but not the collapse
+            // decision: the renderer still owes the collapsed class.
+            onExternalMove: flushPendingCollapseBroadcast
         });
     }
 
@@ -304,6 +345,20 @@ function createPeekService({
         // must not restart an in-flight expand from mid-flight bounds.
         if (!collapsed && animation?.kind === 'expand') return;
         cancelAnimation();
+        collapsed = false;
+        // A strip collapse that never settled owes no broadcast anymore.
+        notifyPending = false;
+        // Broadcast immediately: the renderer swaps the icon/app content now,
+        // and the growing window reveals it — the unfold IS the animation.
+        notify();
+        if (isDocked?.()) {
+            // The AppBar owns the window geometry AND the minimum size while
+            // docked — runDockAttempt (or exitDockMode) applied both before
+            // this runs. Writing floating expanded bounds here, even
+            // instantly, would overwrite the docked shape, so a docked
+            // expand only drops the collapsed presentation.
+            return;
+        }
         const current = win.getBounds();
         let workArea = { x: current.x, y: current.y, width: current.width, height: current.height };
         try {
@@ -316,21 +371,19 @@ function createPeekService({
         // source degrades to the built-in fallbacks instead of crashing.
         const constants = getConstants() || {};
         const target = computeExpandedBounds(current, savedSize, workArea, constants);
-        collapsed = false;
-        // A strip collapse that never settled owes no broadcast anymore.
-        notifyPending = false;
-        // Broadcast immediately: the renderer swaps the icon/app content now,
-        // and the growing window reveals it — the unfold IS the animation.
-        notify();
-        // Docked windows get their geometry back instantly: the AppBar owns
-        // the bounds there, so a glide would fight the dock resize.
-        animateWindowBounds(win, 'expand', current, target, () => {
+        const restoreFloatingMinimums = () => {
             if (win.isDestroyed()) return;
             win.setMinimumSize(
                 constants.MIN_FLOATING_WIDTH || 200,
                 constants.MIN_FLOATING_HEIGHT || 320
             );
-        }, { instant: isDocked?.() === true });
+        };
+        animateWindowBounds(win, 'expand', current, target, restoreFloatingMinimums, {
+            // The user reclaimed the window mid-expand: leave it live-sized
+            // but hand the floating minimums back — the collapsed floor only
+            // existed for the glide.
+            onExternalMove: restoreFloatingMinimums
+        });
     }
 
     /** Single decision point: make collapsed state match current conditions. */
@@ -494,22 +547,20 @@ function createPeekService({
         handleDockChanged() {
             const win = getWindow();
             if (isDocked?.()) {
-                // The dock owns the window geometry from here on — an
-                // in-flight peek glide must not fight the AppBar resize.
-                // Whatever peek was doing when the dock engaged (sitting
-                // collapsed, or a glide frozen mid-flight), the window must
-                // land on its full expanded shape instantly. Note that
-                // `collapsed` is already false during an expand glide, so
-                // cancelAnimation() returning a target is the signal that an
-                // expand never finished; expandNow applies `instant` while
-                // docked.
-                const interrupted = cancelAnimation();
+                // The AppBar owns the window geometry and minimum size from
+                // here on — the dock service applied both (runDockAttempt for
+                // dock, exitDockMode for the reverse) BEFORE this runs, so
+                // peek must never write floating bounds or minimums on top:
+                // the docked shape is the final winner even when a glide was
+                // interrupted or the strip was showing. Cancel the glide and
+                // drop the collapsed presentation; nothing else.
+                cancelScheduledCollapse();
+                cancelAnimation();
                 notifyPending = false;
-                if ((collapsed || interrupted) && win && !win.isDestroyed()) {
-                    expandNow(win);
-                    return;
+                if (collapsed && win && !win.isDestroyed()) {
+                    collapsed = false;
+                    notify();
                 }
-                evaluate();
                 return;
             }
             evaluate();
