@@ -24,6 +24,7 @@
 13. High-Risk Change Warnings
 14. Checked vs Not Checked
 15. Final Plain-English Summary
+16. Fix campaign results (added 2026-09-13)
 
 ---
 
@@ -707,3 +708,56 @@ I checked what the application claims to do, traced those promises through the a
 **What is risky to change:** the save pipeline (touches every note action) and the peek animation (touches the window, dock and position saving). Before touching either, commit the current uncommitted Find-in-Note work so you have a safe point to go back to.
 
 **What requires the most effort:** the save-pipeline fix and the peek animation fix (medium effort each); everything else is small. Overall, the app's core day-to-day behavior is in good shape — its promises around failure handling and Trash protection are where it needs repair.
+
+---
+
+## 16. Fix campaign results (added 2026-09-13)
+
+> Sections 1–15 above are the original audit and remain the historical record — nothing in them was rewritten. This section records the post-fix status of every finding, backed by fresh evidence from the final campaign run.
+
+**Campaign commits (local only, one per ticket):** baseline `a4f7527` → `48dc5a2` (t01) → `c2dba5f` (t02) → `0922b89` (t03) → `5b4a435` (t04) → `f272495` (t05) → `fc23cae` (t06) → `fcca58e` (t07) → `e688660` (t08) → `a984726` (t09) → `4a1c89c` (t10) → `93f9ffe` (t11) → `b603805` (t12) → `05eacb6` (t13) → `ecd4609` (t14) → t15 (the commit that adds this section). Detailed per-ticket evidence lives in `.scratch/audit-fixes/issues/`.
+
+**Fresh verification at close-out (no reused output):**
+
+- `cmd /c "npm run verify"`: 101 maintained JS files syntax-checked, **422/422** unit tests, bundles rebuilt (editor 484.4 kb, renderer 89.0 kb).
+- Full Playwright E2E against the real Electron app: **173/173 passed** (8.0 min).
+- The previously flaky peek OS-cursor spec (`the polled OS cursor expands the strip even over drag regions`) with `--repeat-each=3`: **3/3 passed**.
+- Test coverage grew from 382 unit / 164 E2E at audit time to 422 unit / 173 E2E.
+
+**Per-finding status**
+
+| Finding | Status | Ticket | Files touched | Evidence |
+|---|---|---|---|---|
+| F-001 Trash retention clock | ✅ Fixed | 02 | `note-repository.js`, `trash-prune.js` (new), `app.js` | `deleteNote` stamps the trash copy's mtime after the rename (failed stamp rolls the move back); unit `deleteNote stamps the deletion time…`, `…returns the note when the deletion stamp fails`; E2E `trash.spec.js` — delete a note last edited long ago → restart → still restorable, and a backdated entry prunes on load |
+| F-002 Wrong-note save retry / silent discard | ✅ Fixed | 06 | `save-controller.js`, `app.js` | Controller passes the claimed id; `saveNoteById` persists that note, never "current"; failed flush before delete aborts with the standard warning. Unit `save controller passes the claimed note id into the write`, `a failed save retries the claimed note, never the note the user switched to`; E2E close-integrity/notes/panels 13/13 at the time |
+| F-003 Unreachable corrupted detection | ✅ Fixed | 04 | `note-format.js`, `note-repository.js`, `app.js` | Narrow corruption rule (empty / no HTML structure); `loadNotes` returns `{notes, corrupted, failed, duplicates}`; unreadable files are reported and retried, not hidden; boot toast. New `tests/e2e/corrupted.spec.js`: garbage file → restart → toast → moved to Corrupted → Settings → Note recovery lists it |
+| F-004 Image cleanup races | ✅ Fixed | 08 | `image-service.js`, `app.js` | Cleanup aborts with zero deletions on any unreadable note; Settings action flushes pending saves first. Unit `image cleanup aborts and deletes nothing when a note cannot be read`; E2E `images.spec.js` paste → instant Clean Up keeps the image |
+| F-005 Backup "complete" lie | ✅ Fixed | 03 | `backup-service.js` | Failed notes-folder listing fails the day (no marker); failed marker removal aborts before any copy; unreadable backup root reports an error. Unit `an unreadable notes folder fails the backup and writes no completion marker`, `a failed completion-marker removal fails the run before any copy`, `an unreadable backup root fails cleanup and status instead of reading as empty` |
+| F-006 Peek glide overrides external moves + flaky E2E | ✅ Fixed | 11 | `peek-service.js`, `main.js`, `tests/e2e/peek-mode.spec.js` | Tween cancels on external bounds drift (1px tolerance) — drag/resize/reset-size/display-rescue win; dock handover leaves geometry to the AppBar; E2E waits for glide settle. Unit `an external move mid-glide cancels the tween…`, `dock engaging mid-glide… docked geometry wins`; peek spec 10/10, repeat-each=3 30/30; close-out OS-cursor 3/3 |
+| F-007 Empty-Trash / prune reporting | ✅ Fixed | 02 | `note-repository.js`, `app.js`, `trash-prune.js` | `emptyTrash` returns `{success,count,failed}` and fails on any unlink failure; "already empty" decided from a fresh listing; prune failures surfaced and retried next load. Unit `emptyTrash reports failure and the removed count…`, `loadTrash surfaces an unreadable Trash folder…` |
+| F-008 Restore failure after success / duplicates | ✅ Fixed | 05 | `note-repository.js` | Restore is successful once the active file exists; source deletion is best-effort; retry returns the existing copy (same id). Unit `restoreCorrupted succeeds when the source cannot be deleted and a retry does not duplicate` |
+| F-009 Duplicate notes from failed unlink | ✅ Fixed | 05 | `note-repository.js` | Old-file unlink retried on transient locks, else save reports `staleFile`; load dedupes by id (newest wins, losers quarantined to Note recovery, never deleted). Unit `a failed old-file cleanup after a rename-save is reported and cannot multiply notes`, `loadNotes keeps the newest copy…` |
+| F-010 Search matches raw HTML | ✅ Fixed | 09 | `notes-list.js` | `noteMatchesSearch` scans `stripHtmlToText(content)` + title + tags. Unit `noteMatchesSearch matches the visible text, never the HTML markup` (red first: query `div` matched) |
+| F-011 Stale tag mini-display | ✅ Fixed | 09 | `tags.js`, `app.js`, `test/architecture.test.js` | `applyNoteToEditor` refreshes the mini display on every note load. Unit `updateFilterIndicator refreshes the bottom-bar mini display from the current note`; wiring guard |
+| F-012 Settings-triggered save rejection | ✅ Fixed | 07 | `settings-helpers.js`, `app.js` | Update catches the note-save failure and reports through the shared error path. Unit `createSettingsController reports a failed font-change note save without rejecting` |
+| F-013 Dead click on formatted link text | ✅ Fixed | 09 | `app.js` | `handleLinkClicks` uses `closest('a')`. E2E `clicking formatted text inside a blocked link reports the failure instead of a dead click` (red first) |
+| F-014 Trash-preview mutations / orphan images | ✅ Fixed | 08 | `app.js`, `tiptap-editor.js` | Date insert, formatting and image paste are guarded in preview; the adapter refuses programmatic inserts when not editable; E2E `trash preview ignores date stamps, formatting and image pastes` (file bytes + image folder unchanged) |
+| F-015 Docked bounds persisted as floating position | ✅ Fixed | 07 | `window-bounds.js`, `main.js` | Fire-time guard `canPersistFloatingPosition({hasWindow,isDocked,isDestroyed})`. Unit tests for docked/destroyed/missing window. Live E2E race not reproducible (AppBar registration outlasts the debounce) — rule is unit-tested + wiring-traced, as recorded in ticket 07 |
+| F-016 Pin bypasses pending-save queue | ✅ Fixed | 07 | `app.js` | Pin flushes pending first (aborts with warning on failure) then persists through `saveNoteById`. E2E `pinning right after typing keeps both the star and the text on disk` (restart proof) |
+| F-017 Seven small UX defects | ✅ Fixed | 10 | `app.js`, `notes-list.js`, `titlebar-overflow.js`, `index.html`, `corrupted-list.js`, `tiptap-editor.js` | Last-note delete toast; placeholder reset; title-blur failure warning; failed table paste no longer swallowed (default paste proceeds); Dock dot class; active-row scroll only on real switch; corrupted-restore post-callback split. Unit + E2E per item (ticket 10 evidence) |
+| F-018 Documentation drift | ✅ Fixed | 14 | `README.md`, `TECHNICAL_REFERENCE.md`, `AI_LEDGER.md` | CSP/font section now self-hosted (`font-src 'self'`, IBM Plex Sans under `src/fonts/`); Google-Fonts caveat removed; failure-visibility claim replaced with the exact visible list + the three deliberate quiet fallbacks; Trash wording verified “35 days from deletion” |
+| F-019 AppBar lifecycle edges | ✅ Fixed | 12 | `main.js`, `dock-service.js`, `image-service.js` | Quit-time release rides the dock queue; failed unregister marks the pairing stale and the next dock does full unregister+register; migration deletes the old folder only when provably empty. Unit `a register after a failed release performs a full unregister+register, never a setpos`; migration tests; dock-resize + close-integrity E2E green |
+| F-020 Duplicated literals | ✅ Fixed | 13 | `constants.js`, `note-format.js`, `note-text.js`, `tiptap-editor.js`, `note-search.js`, `index.html` (test-pinned) | One owner for title max (`CONSTANTS.MAX_NOTE_TITLE_LENGTH`), filename char class (`CONSTANTS.INVALID_FILENAME_CHAR_CLASS`) and find cap (`DEFAULT_MAX_MATCHES`); architecture tests `duplicated limits stay single-source…` pin the static HTML copies |
+| F-021 Dead exports / test-only APIs | ✅ Fixed | 13 | 14 files (see ticket 13) | Import-aware repo scan; 25 dead export names removed; real test seams kept and listed with reasons (ticket 13). Guard test `exports removed by the audit cleanup stay removed` |
+| F-022 Silent read-error → empty result | ✅ Fixed (dissolved) | 02/03/04/08 | `note-repository.js`, `backup-service.js`, `image-service.js` | RC-3 policy applied per surface: unreadable notes folder rejects the load / fails the backup; per-file read failures are reported (`failed`, boot toast) and retried; unreadable notes abort image cleanup; unreadable Trash/backup roots are surfaced, never read as empty |
+
+**Residual uncertainty (honest list)**
+
+- **Backup per-entry stat:** `listActiveNoteHtmlFiles` skips a directory entry whose `stat` fails (locked/permission) rather than failing the whole day; a copy that fails mid-run does fail the day. Very narrow, not reproduced.
+- **Save queue single-claim by design:** if note A's save fails and the user edits a *different* note B, B's edit replaces A's pending claim (ticket 06 residual). A's in-memory edits remain visible but are not retried after that; a multi-dirty queue was explicitly out of scope.
+- **F-015 live race:** the docked-position debounce guard is unit-tested and wiring-traced; the real race could not be provoked in E2E (AppBar registration outlasts the 500 ms debounce).
+- **E2E clipboard flake:** one close-out full-suite run had two `editor-table.spec.js` paste tests fail to see clipboard content (both passed 6/6 in isolation and the full re-run was 173/173). Mechanism: OS-clipboard propagation under rapid app launches; not a product regression.
+- **Not verifiable here (unchanged from §6):** screen-capture protection with a real capture pipeline, multi-monitor runtime changes, long-idle performance, real external-browser link opening, packaged-installer run.
+- **Standing §12 recommendation not implemented:** `npm run verify` still excludes E2E; the full suite remains a separate `npm run test:e2e` step. No ticket scheduled it.
+
+**Campaign result:** every confirmed finding F-001…F-022 is fixed and guarded by tests; `npm run verify` and the full E2E suite are green on the final tree; docs describe the fixed behavior. The app’s two original data-loss paths (Trash clock, wrong-note save retry) are closed, and the silent-error classes are surfaced per the RC-3 policy.
