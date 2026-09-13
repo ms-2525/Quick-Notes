@@ -727,6 +727,17 @@ async function loadNotesFromMain({ skipCorruptedToast = false } = {}) {
             );
         }
 
+        // Duplicate copies (a save could not remove its old file) are moved
+        // into Note recovery so the notes list never shows the same note twice.
+        const duplicates = result?.duplicates || [];
+        if (duplicates.length > 0) {
+            console.warn(`Moved ${duplicates.length} duplicate note file(s) to recovery`);
+            showNotification(
+                `${duplicates.length} duplicate note file(s) were moved to Note recovery.`,
+                'warning'
+            );
+        }
+
         state.notes = normalizeLoadedNotes(safeArray(loaded));
 
         // Prune old deleted notes from trash (files older than retention)
@@ -2882,6 +2893,15 @@ async function saveNoteToFile(note) {
         const result = await callApi('saveNote', note);
         if (!result?.success) {
             throw new Error(result?.error || 'Save failed');
+        }
+        // The note saved, but an old renamed copy could not be deleted; it is
+        // quarantined into Note recovery on the next load instead of piling up.
+        if (result.staleFile) {
+            console.warn(`Old note copy could not be deleted: ${result.staleFile}`);
+            showNotification(
+                'Note saved. An old copy could not be deleted and will be moved to Note recovery on the next launch.',
+                'warning'
+            );
         }
         return result;
     } catch (error) {

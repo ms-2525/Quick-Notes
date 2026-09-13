@@ -72,9 +72,9 @@ function createNoteRepository({
     saveRetryDelaysMs = DEFAULT_SAVE_RETRY_DELAYS_MS,
 }) {
     async function loadNotes() {
-        const notes = [];
         const corrupted = [];
         const failed = [];
+        const parsed = [];
         // A readdir failure must propagate: an unreadable notes folder is an
         // error to surface, never a silently empty notebook.
         const files = await fsPromises.readdir(notesDir);
@@ -84,9 +84,11 @@ function createNoteRepository({
             const filepath = path.join(notesDir, filename);
 
             let rawContent;
+            let mtimeMs;
             try {
                 const stats = await fsPromises.stat(filepath);
                 if (stats.isDirectory()) continue;
+                mtimeMs = stats.mtimeMs;
                 rawContent = await fsPromises.readFile(filepath, 'utf8');
             } catch (error) {
                 // Locked/antivirus/permission failures cannot be moved aside
@@ -98,7 +100,7 @@ function createNoteRepository({
 
             const result = parseNoteHtml(rawContent, filename);
             if (result.success && result.note) {
-                notes.push(result.note);
+                parsed.push({ note: result.note, mtimeMs });
                 continue;
             }
 
@@ -111,7 +113,42 @@ function createNoteRepository({
                 failed.push({ filename, error: error.message });
             }
         }
-        return { notes, corrupted, failed };
+
+        // Duplicate ids mean an earlier save could not remove its old file.
+        // Keep the newest copy deterministically and quarantine the rest —
+        // never delete user files during this dedupe.
+        const notes = [];
+        const duplicates = [];
+        const byId = new Map();
+        for (const entry of parsed) {
+            const group = byId.get(entry.note.id) || [];
+            group.push(entry);
+            byId.set(entry.note.id, group);
+        }
+        for (const group of byId.values()) {
+            group.sort((a, b) => (b.mtimeMs - a.mtimeMs)
+                || b.note.filename.localeCompare(a.note.filename));
+            const [winner, ...losers] = group;
+            notes.push(winner.note);
+            for (const loser of losers) {
+                try {
+                    const uniqueName = await getUniqueFilename(corruptedDir, loser.note.filename);
+                    await fsPromises.rename(
+                        path.join(notesDir, loser.note.filename),
+                        path.join(corruptedDir, uniqueName)
+                    );
+                    duplicates.push({
+                        id: winner.note.id,
+                        kept: winner.note.filename,
+                        moved: loser.note.filename
+                    });
+                } catch (error) {
+                    console.error('Failed to move duplicate note to recovery:', loser.note.filename, error);
+                    failed.push({ filename: loser.note.filename, error: error.message });
+                }
+            }
+        }
+        return { notes, corrupted, failed, duplicates };
     }
 
     function saveNote(note) {
@@ -140,9 +177,18 @@ function createNoteRepository({
                 tempPath = null;
 
                 if (existing && existing.filename !== filename) {
-                    await fsPromises.unlink(existing.filepath).catch(error => {
+                    try {
+                        await withTransientSaveRetry(
+                            () => fsPromises.unlink(existing.filepath),
+                            saveRetryDelaysMs
+                        );
+                    } catch (error) {
+                        // The save itself succeeded; the leftover copy is
+                        // reported so the UI can warn. Load-time dedupe
+                        // quarantines it instead of letting copies multiply.
                         console.error('Failed to remove replaced note file:', error);
-                    });
+                        return { success: true, filename, staleFile: existing.filename };
+                    }
                 }
                 return { success: true, filename };
             } catch (error) {
@@ -230,8 +276,24 @@ function createNoteRepository({
         return notes;
     }
 
+    /**
+     * Removing the corrupted source after a restore is best-effort: the
+     * restore already succeeded, and a failed removal must not fail the action
+     * (the note id makes a retry idempotent instead of duplicating).
+     */
+    async function removeCorruptedSource(corruptedPath) {
+        try {
+            await fsPromises.unlink(corruptedPath);
+            return true;
+        } catch (error) {
+            console.error('Restored note but could not remove the corrupted source:', corruptedPath, error);
+            return false;
+        }
+    }
+
     function restoreCorrupted(filename) {
         return enqueue(async () => {
+            let tempPath = null;
             try {
                 const safeName = safeCorruptedBasename(filename);
                 if (!safeName) {
@@ -245,24 +307,44 @@ function createNoteRepository({
                 if (!await fileExists(corruptedPath)) {
                     return { success: false, error: 'File not found in corrupted folder' };
                 }
-                const result = parseNoteHtml(await fs.readFile(corruptedPath, 'utf8'), safeName, true);
+                const result = parseNoteHtml(await fsPromises.readFile(corruptedPath, 'utf8'), safeName, true);
                 if (!result.success) {
                     return { success: false, error: 'Could not parse file even with recovery' };
                 }
 
+                // Idempotence key: the note id inside the corrupted file. If
+                // that note is already active, this source was already
+                // restored (e.g. its removal failed last time) — return the
+                // existing note instead of creating a second active copy.
+                const parsedId = Number(result.note.id);
+                const noteId = Number.isFinite(parsedId) && parsedId > 0 ? parsedId : Date.now();
+                const alreadyActive = await findNoteFileById(notesDir, noteId);
+                if (alreadyActive) {
+                    await removeCorruptedSource(corruptedPath);
+                    return {
+                        success: true,
+                        noteId,
+                        filename: alreadyActive.filename,
+                        alreadyRestored: true
+                    };
+                }
+
                 const restoredName = await getUniqueFilename(notesDir, safeName);
                 const restoredPath = path.join(notesDir, restoredName);
-                const noteId = Date.now();
-                const tempPath = `${restoredPath}.tmp`;
-                await fs.writeFile(tempPath, createNoteHtml({
+                tempPath = `${restoredPath}.tmp`;
+                await fsPromises.writeFile(tempPath, createNoteHtml({
                     ...result.note,
                     id: noteId,
                     updatedAt: new Date().toISOString()
                 }), 'utf8');
-                await fs.rename(tempPath, restoredPath);
-                await fs.unlink(corruptedPath);
+                await fsPromises.rename(tempPath, restoredPath);
+                tempPath = null;
+
+                // The restore is done once the active file exists.
+                await removeCorruptedSource(corruptedPath);
                 return { success: true, noteId, filename: restoredName };
             } catch (error) {
+                if (tempPath) await fsPromises.unlink(tempPath).catch(() => {});
                 return { success: false, error: error.message };
             }
         });

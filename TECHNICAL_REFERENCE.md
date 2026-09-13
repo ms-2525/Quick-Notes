@@ -285,8 +285,8 @@ Owned by `src/main/note-format.js`.
 
 | Operation | Behavior |
 |-----------|----------|
-| `loadNotes()` | Parse active `.html`; move unparseable/non-HTML files to Corrupted; unreadable files are reported via `failed` (not moved) and retried next load; returns `{ notes, corrupted, failed }`; a readdir failure rejects |
-| `saveNote(note)` | Validate id; sanitize title; collision-safe path; write `.tmp` then rename; delete old file only after success if path changed |
+| `loadNotes()` | Parse active `.html`; move unparseable/non-HTML files to Corrupted; unreadable files are reported via `failed` (not moved) and retried next load; duplicate note ids are deduped (newest kept, others moved to Corrupted and listed in `duplicates`); returns `{ notes, corrupted, failed, duplicates }`; a readdir failure rejects |
+| `saveNote(note)` | Validate id; sanitize title; collision-safe path; write `.tmp` then rename; delete the replaced file only after success (retried on transient locks); if it still cannot be removed the save succeeds with `staleFile` reported |
 | `deleteNote` | Move active → Trash (unique name); stamp the trash copy's mtime with the deletion time (retention clock); on stamp failure move it back and report |
 | `restoreNote` | Move Trash → active (unique name) |
 | `loadTrash` | Parse trash; `deletedAt` = trash-file mtime (set at deletion); a readdir failure rejects instead of reporting empty |
@@ -439,7 +439,7 @@ Copies **active note `.html` only** (top-level under `notes/`) — not Trash, Co
 
 **Trash:** soft-delete moves (deletion time stamped on the trash copy); restore moves back; permanent delete unlinks; Empty Trash unlinks every trash `.html` (Trash panel header button: confirm → flush pending saves → `emptyTrash` IPC → info/error toast). Renderer prunes items whose deletion stamp is older than 35 days via `pruneExpiredTrashNotes` (failed removals are reported and retried on the next load). Empty Trash checks a fresh Trash listing for "already empty", and a partial failure keeps the remaining files listed. UI: restore, per-item permanent delete, Empty Trash, trash preview.
 
-**Corrupted:** active files that cannot be parsed (empty, or non-empty with no HTML structure) are moved to Corrupted during `loadNotes`; the boot toast points to recovery. Files that cannot be *read* (locked/AV/permissions) stay in place and are warned about, then retried next launch. UI: **Settings → Note recovery** — list with per-item Restore; restore parses the file, writes a fresh active note with a new id, and deletes the corrupted source.
+**Corrupted:** active files that cannot be parsed (empty, or non-empty with no HTML structure) are moved to Corrupted during `loadNotes`; the boot toast points to recovery. Files that cannot be *read* (locked/AV/permissions) stay in place and are warned about, then retried next launch. Duplicate copies left behind by a failed save cleanup are also moved here (newest active copy wins) so the notes list never shows the same note twice. UI: **Settings → Note recovery** — list with per-item Restore; restore parses the file, writes a fresh active note keeping the **same note id** (idempotent: a retry after a failed source cleanup returns the existing copy instead of duplicating), and deletes the corrupted source best-effort.
 
 ---
 

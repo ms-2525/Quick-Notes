@@ -213,6 +213,9 @@ test('saveNote does not retry permanent write errors', async t => {
 /** Pass-through fs double with targeted failure injection for trash operations. */
 function createFsDouble(baseFs, overrides = {}) {
     return {
+        readdir: (...args) => baseFs.readdir(...args),
+        stat: (...args) => baseFs.stat(...args),
+        readFile: (...args) => baseFs.readFile(...args),
         writeFile: (...args) => baseFs.writeFile(...args),
         rename: (...args) => baseFs.rename(...args),
         unlink: (...args) => baseFs.unlink(...args),
@@ -436,4 +439,127 @@ test('loadCorrupted lists an unreadable file as not recoverable and surfaces a b
         enqueue: work => Promise.resolve().then(work),
     });
     await assert.rejects(missing.loadCorrupted(), /ENOENT/);
+});
+
+test('restoreCorrupted succeeds when the source cannot be deleted and a retry does not duplicate', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    const sourceName = 'restore-once.html';
+    await fs.writeFile(path.join(fixture.corruptedDir, sourceName), createNoteHtml({
+        id: 999,
+        title: 'Restore once',
+        content: '<p>recover me</p>',
+        createdAt: '2026-06-26T00:00:00.000Z',
+        updatedAt: '2026-06-26T00:00:00.000Z',
+    }), 'utf8');
+
+    const failingFs = createFsDouble(fs, {
+        unlink: async filePath => {
+            if (String(filePath).includes('Corrupted')) {
+                const error = new Error('simulated locked source');
+                error.code = 'EBUSY';
+                throw error;
+            }
+            return fs.unlink(filePath);
+        },
+    });
+    const repository = createNoteRepository({
+        notesDir: fixture.notesDir,
+        trashDir: fixture.trashDir,
+        corruptedDir: fixture.corruptedDir,
+        enqueue: work => Promise.resolve().then(work),
+        fsPromises: failingFs,
+    });
+
+    const first = await repository.restoreCorrupted(sourceName);
+    assert.equal(first.success, true);
+    assert.equal(first.noteId, 999, 'restored note keeps its own id as the idempotence key');
+    assert.equal(first.alreadyRestored, undefined);
+    assert.deepEqual((await fixture.repository.loadNotes()).notes.map(item => item.id), [999]);
+    // The source is still there because its deletion failed.
+    assert.equal((await fs.readdir(fixture.corruptedDir)).length, 1);
+
+    const retry = await repository.restoreCorrupted(sourceName);
+    assert.equal(retry.success, true);
+    assert.equal(retry.alreadyRestored, true);
+    const active = await fixture.repository.loadNotes();
+    assert.equal(active.notes.length, 1, 'the retry never creates a second active copy');
+});
+
+test('a failed old-file cleanup after a rename-save is reported and cannot multiply notes', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    const note = {
+        id: 1234,
+        title: 'Old title',
+        content: '<p>content</p>',
+        createdAt: '2026-06-26T00:00:00.000Z',
+        updatedAt: '2026-06-26T00:00:00.000Z',
+    };
+    assert.equal((await fixture.repository.saveNote(note)).success, true);
+
+    const failingFs = createFsDouble(fs, {
+        unlink: async filePath => {
+            if (String(filePath).endsWith('Old title.html')) {
+                const error = new Error('simulated locked file');
+                error.code = 'EBUSY';
+                throw error;
+            }
+            return fs.unlink(filePath);
+        },
+    });
+    const repository = createNoteRepository({
+        notesDir: fixture.notesDir,
+        trashDir: fixture.trashDir,
+        corruptedDir: fixture.corruptedDir,
+        enqueue: work => Promise.resolve().then(work),
+        fsPromises: failingFs,
+        saveRetryDelaysMs: [1],
+    });
+
+    const renamed = await repository.saveNote({ ...note, title: 'New title' });
+    assert.equal(renamed.success, true);
+    assert.equal(renamed.filename, 'New title.html');
+    assert.equal(renamed.staleFile, 'Old title.html', 'the leftover copy is reported');
+
+    // Repeated saves never multiply the visible notes.
+    await repository.saveNote({ ...note, title: 'New title' });
+    const loaded = await repository.loadNotes();
+    assert.equal(loaded.notes.length, 1);
+    assert.ok(loaded.duplicates.length >= 1, 'duplicates are reported');
+    assert.deepEqual(loaded.failed, []);
+    const activeFiles = (await fs.readdir(fixture.notesDir)).filter(name => name.endsWith('.html'));
+    assert.equal(activeFiles.length, 1, 'only one active note file remains');
+    assert.ok((await fs.readdir(fixture.corruptedDir)).length >= 1, 'leftovers are quarantined, not deleted');
+});
+
+test('loadNotes keeps the newest copy of a duplicated note and quarantines the rest', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    const oldCopy = 'Copy old.html';
+    const newCopy = 'Copy new.html';
+    const noteHtml = createNoteHtml({
+        id: 321,
+        title: 'Copy',
+        content: '<p>same note twice</p>',
+        createdAt: '2026-06-26T00:00:00.000Z',
+        updatedAt: '2026-06-26T00:00:00.000Z',
+    });
+    await fs.writeFile(path.join(fixture.notesDir, oldCopy), noteHtml, 'utf8');
+    await fs.writeFile(path.join(fixture.notesDir, newCopy), noteHtml, 'utf8');
+
+    const oldTime = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    await fs.utimes(path.join(fixture.notesDir, oldCopy), oldTime, oldTime);
+
+    const result = await fixture.repository.loadNotes();
+    assert.deepEqual(result.notes.map(item => item.filename), [newCopy]);
+    assert.deepEqual(result.duplicates, [{ id: 321, kept: newCopy, moved: oldCopy }]);
+    assert.deepEqual(await fs.readdir(fixture.corruptedDir), [oldCopy]);
+    assert.deepEqual(
+        (await fs.readdir(fixture.notesDir)).sort(),
+        ['Copy new.html', 'Corrupted', 'Trash']
+    );
 });

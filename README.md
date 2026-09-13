@@ -243,7 +243,7 @@ npm run build:assets
 
 ## Current UI Limitations
 
-- Corrupted notes are listed in **Settings → Note recovery** with a per-item Restore button; recovery is unavailable only if the preload bridge fails to load.
+- Corrupted notes are listed in **Settings → Note recovery** with a per-item Restore button; recovery is unavailable only if the preload bridge fails to load. Duplicate copies left behind when Windows blocks the cleanup of an old note file are moved here on the next launch instead of appearing twice in your notes.
 
 ## Practical Release Checklist
 
