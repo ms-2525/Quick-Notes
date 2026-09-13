@@ -126,6 +126,56 @@ test('image cleanup counts only images that were actually deleted', async t => {
     assert.equal(await exists(path.join(imagesDir, 'good.png')), false);
 });
 
+test('image cleanup aborts and deletes nothing when a note cannot be read', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-abort-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const imagesDir = path.join(root, 'images');
+    const notesDir = path.join(root, 'notes');
+    await fs.mkdir(imagesDir, { recursive: true });
+    await fs.mkdir(notesDir, { recursive: true });
+    await fs.writeFile(path.join(imagesDir, 'orphan.png'), 'png');
+    await fs.writeFile(path.join(notesDir, 'locked.html'), '<p>may reference orphan.png</p>');
+
+    const locked = new Error('EBUSY: resource busy or locked');
+    locked.code = 'EBUSY';
+    const exists = async filePath => fs.access(filePath).then(() => true, () => false);
+    const failingFs = {
+        readdir: (...args) => fs.readdir(...args),
+        readFile: async filePath => {
+            if (path.basename(filePath) === 'locked.html') throw locked;
+            return fs.readFile(filePath, 'utf8');
+        },
+    };
+    const service = createImageService({
+        imagesDir,
+        contentDirs: [notesDir],
+        openPath: async () => '',
+        fsPromises: failingFs,
+    });
+
+    const result = await service.cleanup();
+    assert.equal(result.success, false);
+    assert.match(result.error, /locked\.html/);
+    assert.equal(
+        await exists(path.join(imagesDir, 'orphan.png')),
+        true,
+        'an unreadable note aborts the run before any image is deleted'
+    );
+});
+
+test('image cleanup treats a missing images folder as nothing to clean', async t => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-missing-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+
+    const service = createImageService({
+        imagesDir: path.join(root, 'images'),
+        contentDirs: [path.join(root, 'missing-notes')],
+        openPath: async () => '',
+    });
+
+    assert.deepEqual(await service.cleanup(), { success: true, deleted: 0, total: 0 });
+});
+
 test('legacy image migration is a no-op when the old folder is missing', async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'quick-notes-image-migrate-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));

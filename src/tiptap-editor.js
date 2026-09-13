@@ -982,22 +982,30 @@ function createQuickNotesEditor(element, options = {}) {
             return normalizeEmptyHtml(editor.getHTML()) === '' && editor.getText().trim() === '';
         },
         insertText(text) {
+            if (!editor.isEditable) return false;
             editor.chain().focus().insertContent(text).run();
+            return true;
         },
         insertImage(src) {
+            if (!editor.isEditable) return false;
             editor.chain().focus().setImage({ src }).run();
+            return true;
         },
         toggleBold() {
-            editor.chain().focus().toggleBold().run();
+            if (!editor.isEditable) return false;
+            return editor.chain().focus().toggleBold().run();
         },
         toggleItalic() {
-            editor.chain().focus().toggleItalic().run();
+            if (!editor.isEditable) return false;
+            return editor.chain().focus().toggleItalic().run();
         },
         toggleUnderline() {
-            editor.chain().focus().toggleUnderline().run();
+            if (!editor.isEditable) return false;
+            return editor.chain().focus().toggleUnderline().run();
         },
         setColor(color) {
-            editor.chain().focus().setColor(color).run();
+            if (!editor.isEditable) return false;
+            return editor.chain().focus().setColor(color).run();
         },
         /** TipTap insertTable; sizes default to CONSTANTS via create() options. */
         insertTable(options = {}) {

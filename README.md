@@ -127,7 +127,7 @@ There is **no** JSON database for active notes.
 - Close: main sends `prepare-for-close` → renderer flushes saves → `close-ready` → AppBar release if needed → window closes.
 - If close hangs (no answer within ~8s, or you close again while waiting), the app force-exits after a best-effort AppBar release so you are not stuck always-on-top.
 - Settings and backups also use temp-then-rename patterns.
-- If an action fails (loading notes, moving to Trash, restoring, permanent delete, emptying the Trash, saving a pasted image, opening a link), the app shows an on-screen message instead of failing silently.
+- If an action fails (loading notes, moving to Trash, restoring, permanent delete, emptying the Trash, saving a pasted image, cleaning up images, opening a link), the app shows an on-screen message instead of failing silently.
 
 This suits normal single-user use. It does **not** guarantee recovery from hard power loss, OS crash, disk failure, antivirus interference, or manual file deletion.
 

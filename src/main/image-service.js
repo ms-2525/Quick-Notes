@@ -18,13 +18,14 @@ function filePathFromSource(source) {
     }
 }
 
-function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath, maxImageBytes, unlinkFile }) {
+function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath, maxImageBytes, unlinkFile, fsPromises = fs }) {
     const sizeLimit = Number.isFinite(Number(maxImageBytes)) && Number(maxImageBytes) > 0
         ? Number(maxImageBytes)
         : null;
     // Injectable file remover for tests (same pattern as backup-service's
-    // copyFile option); production uses fs.unlink.
-    const removeFile = unlinkFile || (filePath => fs.unlink(filePath));
+    // copyFile option); production uses fs.unlink. The injectable fsPromises
+    // covers listing/reading for the same purpose.
+    const removeFile = unlinkFile || (filePath => fsPromises.unlink(filePath));
 
     async function save(buffer) {
         try {
@@ -36,10 +37,10 @@ function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath,
                 return null;
             }
 
-            await fs.mkdir(imagesDir, { recursive: true });
+            await fsPromises.mkdir(imagesDir, { recursive: true });
             const filename = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}.png`;
             const filePath = path.join(imagesDir, filename);
-            await fs.writeFile(filePath, data);
+            await fsPromises.writeFile(filePath, data);
             return `file://${filePath.replace(/\\/g, '/')}`;
         } catch (error) {
             console.error('Error saving image:', error);
@@ -47,16 +48,32 @@ function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath,
         }
     }
 
+    /** Directory listing where a missing folder means "nothing here". */
+    async function listDirectory(directory) {
+        try {
+            return await fsPromises.readdir(directory);
+        } catch (error) {
+            if (error.code === 'ENOENT') return [];
+            throw error;
+        }
+    }
+
     async function cleanup() {
         try {
-            const imageFiles = (await fs.readdir(imagesDir).catch(() => []))
+            const imageFiles = (await listDirectory(imagesDir))
                 .filter(filename => IMAGE_EXTENSION_PATTERN.test(filename));
             const noteContents = [];
             for (const directory of contentDirs) {
-                const filenames = await fs.readdir(directory).catch(() => []);
-                for (const filename of filenames) {
+                for (const filename of await listDirectory(directory)) {
                     if (!filename.toLowerCase().endsWith('.html')) continue;
-                    const content = await fs.readFile(path.join(directory, filename), 'utf8').catch(() => '');
+                    let content;
+                    try {
+                        content = await fsPromises.readFile(path.join(directory, filename), 'utf8');
+                    } catch (error) {
+                        // The note may still reference images: abort the whole
+                        // run and delete nothing rather than treat it as empty.
+                        throw new Error(`Could not read note "${filename}": ${error.message}`);
+                    }
                     noteContents.push(content);
                 }
             }
@@ -105,14 +122,14 @@ function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath,
             if (newExists) {
                 // New folder exists and already has files — don't migrate
                 // to avoid overwriting anything.
-                const newFiles = await fs.readdir(imagesDir);
+                const newFiles = await fsPromises.readdir(imagesDir);
                 if (newFiles.length > 0) {
                     return;
                 }
             }
 
             console.log('Migrating images from old location to notes/images...');
-            const files = await fs.readdir(legacyImagesDir);
+            const files = await fsPromises.readdir(legacyImagesDir);
             let movedCount = 0;
 
             for (const filename of files) {
@@ -120,10 +137,10 @@ function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath,
                 const newPath = path.join(imagesDir, filename);
 
                 try {
-                    const stats = await fs.stat(oldPath);
+                    const stats = await fsPromises.stat(oldPath);
                     if (stats.isDirectory()) continue;
 
-                    await fs.rename(oldPath, newPath);
+                    await fsPromises.rename(oldPath, newPath);
                     movedCount++;
                 } catch (error) {
                     console.error('Failed to migrate image:', filename, error);
@@ -134,7 +151,7 @@ function createImageService({ imagesDir, legacyImagesDir, contentDirs, openPath,
 
             // Try to remove the old (now empty) folder.
             try {
-                await fs.rm(legacyImagesDir, { recursive: true, force: true });
+                await fsPromises.rm(legacyImagesDir, { recursive: true, force: true });
             } catch {
                 // Folder not empty or other error - ignore
             }

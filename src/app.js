@@ -476,7 +476,15 @@ const settingsController = createSettingsController({
     getCurrentNote: () => getCurrentNote(),
     saveCurrentNote: () => saveCurrentNote(),
     openDataFolder: () => callApi('openDataFolder'),
-    cleanupImages: () => callApi('cleanupImages'),
+    cleanupImages: async () => {
+        // A just-pasted image is referenced by a debounced save; flush it first
+        // so cleanup can never delete a file that is about to be referenced.
+        if (!(await flushPendingSave())) {
+            notifyFlushFailure();
+            return { success: false, error: 'Pending note changes could not be saved.' };
+        }
+        return callApi('cleanupImages');
+    },
     getDataPath: () => callApi('getDataPath'),
     hasGetDataPath: () => hasApiMethod('getDataPath'),
     getBackupStatus: () => callApi('getBackupStatus'),
@@ -1569,6 +1577,8 @@ function handleKeyboardShortcuts(event) {
 }
 
 function insertDateTimeStamp() {
+    // Read-only trash preview: programmatic inserts must not change the note.
+    if (state.isTrashPreviewing) return;
     const stamp = formatDateTimeStamp();
     state.richEditor?.insertText(stamp);
 }
@@ -1655,6 +1665,12 @@ function hideTableContextMenu() {
 }
 
 async function handleEditorImagePaste(event) {
+    // Read-only trash preview: never insert, and never write an image file.
+    if (state.isTrashPreviewing) {
+        event.preventDefault();
+        return;
+    }
+
     // Table paste (Excel/Sheets) already handled in TipTap and calls preventDefault.
     // Excel also puts a bitmap screenshot of the range on the clipboard — ignore it.
     if (event.defaultPrevented) return;
@@ -2990,6 +3006,8 @@ function showSaveError() {
 // FORMAT SHORTCUT HELPERS
 // ========================================
 function wrapSelection(command, value = null) {
+    // Read-only trash preview: formatting commands must not mutate the note.
+    if (state.isTrashPreviewing) return;
     if (command === 'bold') {
         state.richEditor?.toggleBold();
     } else if (command === 'italic') {

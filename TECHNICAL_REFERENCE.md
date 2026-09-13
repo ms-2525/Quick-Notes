@@ -77,7 +77,7 @@ Services under `src/main/`:
 | `note-format.js` | Note HTML serialize/parse (meta + content extractors) |
 | `note-repository.js` | Active / Trash / Corrupted file operations |
 | `backup-service.js` | Daily backup create / exists / retention cleanup |
-| `image-service.js` | Image save, open (path-restricted), orphan cleanup, one-time legacy image-folder migration |
+| `image-service.js` | Image save, open (path-restricted), orphan cleanup (aborts on any unreadable note), one-time legacy image-folder migration |
 | `settings-store.js` | settings.json load/save (temp + rename) |
 | `settings-apply.js` | UPDATE_SETTINGS pipeline: normalize/merge → pin/capture/peek → docked AppBar reposition with full rollback → persist with rollback; owns the user-facing settings error strings |
 | `dock-service.js` | AppBar dock/undock/reposition/unregister |
@@ -412,7 +412,7 @@ Save scheduling, title/metadata, link clicks, image open/paste, table paste/sele
 
 Renderer: intercept paste → reject >10 MB → ArrayBuffer → `saveImage` → `insertImage` with returned `file://` URL.
 
-Main: store under `notes/images`; cleanup scans active + trash HTML for referenced filenames; deletes unreferenced png/jpg/jpeg/gif.
+Main: store under `notes/images`; cleanup scans active + trash HTML for referenced filenames; deletes unreferenced png/jpg/jpeg/gif. Cleanup **aborts with `success:false` and deletes nothing** when any note file cannot be read (a locked note may still reference images); the Settings action flushes pending saves first, so a just-pasted image's reference is on disk before the scan. A missing images/content folder is nothing-to-clean, not an error.
 
 ---
 
