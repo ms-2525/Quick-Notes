@@ -88,6 +88,56 @@ test('limitTags dedupes and caps', () => {
     assert.deepEqual(limitTags(['A', 'a', 'b', 'c', 'd'], 3), ['a', 'b', 'c']);
 });
 
+test('updateFilterIndicator refreshes the bottom-bar mini display from the current note', () => {
+    let currentNote = { id: 1, tags: ['work'], content: '' };
+    let selectedTag = null;
+    const display = { innerHTML: '' };
+    let filterActive = false;
+    const button = {
+        dataset: {},
+        classList: {
+            toggle: (name, on) => {
+                if (name === 'filter-active') filterActive = !!on;
+            },
+        },
+    };
+
+    const controller = createTagsController({
+        maxTags: 3,
+        escapeHtml: text => String(text),
+        getDom: () => ({ tagSelectorBtn: button, selectedTagsDisplay: display }),
+        getSelectedTag: () => selectedTag,
+        setSelectedTag: tag => {
+            selectedTag = tag;
+        },
+        getCurrentNote: () => currentNote,
+        getNotes: () => [currentNote],
+        isNoteDeleted: () => false,
+        onNotesListChanged: () => {},
+        markDirtyAndFlush: async () => true,
+        onPersistError: () => {},
+        closeColorPopup: () => {},
+    });
+
+    // Startup / note switch: the dots and tooltip describe the current note.
+    controller.updateFilterIndicator();
+    assert.match(display.innerHTML, /mini-tag/);
+    assert.equal(button.dataset.tooltip, 'Tags: #work');
+
+    currentNote = { id: 2, tags: [], content: '' };
+    controller.updateFilterIndicator();
+    assert.equal(display.innerHTML, '');
+    assert.equal(button.dataset.tooltip, 'Add tags (max 3)');
+
+    // A selected tag filter must not freeze the mini display on the old note.
+    selectedTag = 'tax';
+    currentNote = { id: 3, tags: ['home'], content: '' };
+    controller.updateFilterIndicator();
+    assert.match(display.innerHTML, /mini-tag/);
+    assert.equal(button.dataset.tooltip, 'Filter: #tax (click to manage tags)');
+    assert.equal(filterActive, true);
+});
+
 test('createTagsController persists tags on the note through markDirtyAndFlush', async () => {
     let selectedTag = null;
     const note = { id: 42, tags: [], content: '', updatedAt: 'old' };

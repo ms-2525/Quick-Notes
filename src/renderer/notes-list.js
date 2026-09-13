@@ -14,7 +14,7 @@ function noteMatchesSearch(note, query) {
     }
 
     const title = (note?.title || '').toLowerCase();
-    const content = (note?.content || '').toLowerCase();
+    const content = stripHtmlToText(note?.content || '').toLowerCase();
     const tags = Array.isArray(note?.tags) ? note.tags.join(' ').toLowerCase() : '';
     return title.includes(normalized) || content.includes(normalized) || tags.includes(normalized);
 }

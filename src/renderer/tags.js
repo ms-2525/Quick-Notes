@@ -172,12 +172,15 @@ function createTagsController({
         }
         const selected = getSelectedTag();
         d.tagSelectorBtn.classList.toggle('filter-active', !!selected);
+
+        // The mini display always follows the current note — a filter only
+        // changes the tooltip, never stale dots next to the note.
+        const current = getCurrentNote();
+        updateSelectedTagsMini(current ? resolveTags(current) : []);
+
         if (selected) {
             // Shared tooltip (data-tooltip), like every bottom-bar button.
             d.tagSelectorBtn.dataset.tooltip = `Filter: #${selected} (click to manage tags)`;
-        } else {
-            const current = getCurrentNote();
-            updateSelectedTagsMini(current ? resolveTags(current) : []);
         }
     }
 

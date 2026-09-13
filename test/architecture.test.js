@@ -302,6 +302,12 @@ test('refactored modules are wired into main and renderer entry points', () => {
     assert.match(appSource, /createSettingsController/);
     assert.match(appSource, /tags\.js/);
     assert.match(appSource, /createTagsController/);
+    // The bottom-bar tag mini-display follows note switches: the note-load
+    // path must refresh the tags controller, not only selector/selection.
+    assert.match(
+        appSource,
+        /function applyNoteToEditor\(note\) \{[\s\S]*?tagsController\.updateFilterIndicator\(\);/
+    );
     assert.match(appSource, /createNotesListController/);
     assert.match(appSource, /createTrashListController/);
     assert.match(appSource, /markDirtyAndFlush/);

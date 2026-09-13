@@ -1,6 +1,8 @@
 /**
  * E2E: rich editor behaviour — markdown shortcuts, bold, tables, font size.
  */
+const fs = require('node:fs');
+const path = require('node:path');
 const { test, expect } = require('../helpers/fixtures');
 
 test.describe('Rich editor', () => {
@@ -117,5 +119,37 @@ test.describe('Rich editor', () => {
         await page.keyboard.type('mid');
         const mid = await measure(20);
         expect(Math.abs(mid.lineMidFromTop - mid.editorHeight * 0.4)).toBeLessThan(40);
+    });
+
+    test('clicking formatted text inside a blocked link reports the failure instead of a dead click', async ({ session }) => {
+        await session.createNote('Blocked link', 'replace me');
+
+        // Plant the formatted link on disk (like a hand-edited note), then
+        // restart so Tiptap loads it exactly as the parser sees it.
+        const noteFile = path.join(session.notesDir, 'Blocked link.html');
+        const html = fs.readFileSync(noteFile, 'utf8');
+        fs.writeFileSync(
+            noteFile,
+            html.replace(
+                'replace me',
+                '<a href="ftp://example.com"><strong>Bold blocked link</strong></a>'
+            )
+        );
+
+        await session.restart();
+        // restart() replaced the app window — always use the new page.
+        const { page } = session;
+
+        const linkText = page.locator('#editor .ProseMirror strong');
+        await expect(linkText).toHaveText('Bold blocked link', { timeout: 15_000 });
+        await linkText.click();
+
+        // ftp:// is outside the http(s) allow-list, so main returns false and
+        // the renderer must surface the existing error toast.
+        await expect(page.locator('.notification')).toHaveText('Could not open that link.');
+
+        // reportActionFailure intentionally console.error()s on this path;
+        // clear it so the fixture's no-errors assertion stays meaningful.
+        session.consoleErrors.length = 0;
     });
 });

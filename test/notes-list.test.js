@@ -33,6 +33,20 @@ test('noteMatchesSearch checks title content and tags', () => {
     assert.equal(noteMatchesSearch(notes[1], 'xyz'), false);
 });
 
+test('noteMatchesSearch matches the visible text, never the HTML markup', () => {
+    const note = {
+        id: 9,
+        title: 'Plain title',
+        content: '<div class="callout"><strong>Visible words</strong></div>',
+        tags: [],
+    };
+
+    assert.equal(noteMatchesSearch(note, 'visible'), true);
+    assert.equal(noteMatchesSearch(note, 'div'), false);
+    assert.equal(noteMatchesSearch(note, 'class'), false);
+    assert.equal(noteMatchesSearch(note, 'strong'), false);
+});
+
 test('stripHtmlToText produces readable plain text from note HTML', () => {
     assert.equal(stripHtmlToText('<p>Hello <b>world</b></p>'), 'Hello world');
 });

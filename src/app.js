@@ -1597,9 +1597,10 @@ async function openNoteFile(noteId) {
 }
 
 function handleLinkClicks(event) {
-    if (event.target.tagName === 'A') {
+    const anchor = event.target.closest?.('a');
+    if (anchor) {
         event.preventDefault();
-        const href = event.target.href;
+        const href = anchor.href;
         if (href) {
             // Main returns false when the URL is blocked or the open fails —
             // both must be visible, not silent (openExternal never rejects for
@@ -2444,6 +2445,10 @@ function applyNoteToEditor(note) {
     }
 
     updateMetadataDisplay(note);
+
+    // The bottom-bar tag mini-display follows the note loaded here (startup,
+    // list switch, create, delete, restore, trash preview return).
+    tagsController.updateFilterIndicator();
 
     state.richEditor?.focus('start');
 

@@ -109,7 +109,7 @@ Renderer must not import Electron, Node FS, or raw IPC.
 |--------|----------------|
 | `keyboard-shortcuts.js` | Escape priority + Ctrl shortcut resolution |
 | `save-controller.js` | Debounced serialized saves; claim-before-write; single pending path |
-| `notes-list.js` | Search/tag filter helpers + sidebar list controller (`createNotesListController`) |
+| `notes-list.js` | Search/tag filter helpers + sidebar list controller (`createNotesListController`); list search scans `stripHtmlToText(content)` plus title and tags — markup words (`div`, `class`) never match |
 | `note-search-bar.js` | Find-in-note bar controller (`createNoteSearchBarController`): debounced query input (`TIMING.SEARCH_DEBOUNCE_MS`), Enter/Shift+Enter step direction, "N of M" count label, prev/next/close buttons (count warning-tinted while nothing matches); owns no search logic — matches come from the Tiptap adapter |
 | `trash-list.js` | Trash panel list controller (`createTrashListController`); merge/sort helpers |
 | `trash-prune.js` | Expired-Trash selection + prune orchestration (`pruneExpiredTrashNotes`; load/delete injected); reports per-item failures |
@@ -131,7 +131,7 @@ Settings: `createSettingsController` owns panel control wiring (transparency, do
 
 Peek reveal (icon style): `handlePeekStateChange` (app.js) defers the expand reveal by the same `TIMING.PEEK_ANIMATION_MS` the main glide runs on — `#app` keeps `.peek-collapsed` for one glide, then marks `.peek-reveal` and swaps the UI in at the settle — so the note UI is never squeezed into the growing window and re-laid-out per frame. Docked expands and missing/zero-constant fallbacks flip immediately.
 
-Tags: `createTagsController` owns filter dropdown, bottom-bar selector, mini-display, sanitisation (max = `CONSTANTS.MAX_TAGS_PER_NOTE`, `[a-z0-9_-]`), and toggle/create mutations. `note.tags` on the note object is the single source of truth — the filter, the selector and the saved file all read it; there is no parallel `noteTags` map. Both dropdowns use one delegated click listener each (`data-tag-action`/`data-tag`, bound once). Persistence injects `markDirtyAndFlush` so tag changes join the same pending-save path as body/title (no direct `saveNoteToFile` side path).
+Tags: `createTagsController` owns filter dropdown, bottom-bar selector, mini-display, sanitisation (max = `CONSTANTS.MAX_TAGS_PER_NOTE`, `[a-z0-9_-]`), and toggle/create mutations. `note.tags` on the note object is the single source of truth — the filter, the selector and the saved file all read it; there is no parallel `noteTags` map. The mini-display and tooltip refresh on every note load (`updateFilterIndicator` from `applyNoteToEditor`), so switching notes never leaves the previous note's tags on screen. Both dropdowns use one delegated click listener each (`data-tag-action`/`data-tag`, bound once). Persistence injects `markDirtyAndFlush` so tag changes join the same pending-save path as body/title (no direct `saveNoteToFile` side path).
 
 Lists: notes/trash/corrupted row DOM and delegated `data-note-action` / `data-trash-action` / `data-corrupted-action` wiring live in the list controllers. Filter rules stay only in `notes-list.js` (`filterNotesForList`). App injects save/delete/restore/preview handlers so ticket 01 behaviour is unchanged.
 
@@ -161,7 +161,7 @@ Renderer CSP (`src/index.html`):
 
 Font face: **IBM Plex Sans** from Google Fonts.
 
-External open: `url-policy.js` / main allow only `http:` and `https:` before `shell.openExternal`.  
+External open: `url-policy.js` / main allow only `http:` and `https:` before `shell.openExternal`; the renderer resolves the nearest anchor from the click target (`closest('a')` in `handleLinkClicks`), so clicking bold/italic text inside a link opens it too.  
 Image open: local paths and `file://` via `image-service.js` + path policy.
 
 ---
