@@ -208,3 +208,124 @@ test('saveNote does not retry permanent write errors', async t => {
     assert.equal(flakyFs.writeFileAttempts(), 1, 'ENOSPC is not retried');
     assert.deepEqual(await fs.readdir(fixture.notesDir), ['Corrupted', 'Trash']);
 });
+
+/** Pass-through fs double with targeted failure injection for trash operations. */
+function createFsDouble(baseFs, overrides = {}) {
+    return {
+        writeFile: (...args) => baseFs.writeFile(...args),
+        rename: (...args) => baseFs.rename(...args),
+        unlink: (...args) => baseFs.unlink(...args),
+        utimes: (...args) => baseFs.utimes(...args),
+        ...overrides,
+    };
+}
+
+test('deleteNote stamps the deletion time so retention starts at deletion, not last edit', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    const note = {
+        id: 4242,
+        title: 'Old but freshly trashed',
+        content: '<p>old</p>',
+        createdAt: '2025-01-01T00:00:00.000Z',
+        updatedAt: '2025-01-01T00:00:00.000Z'
+    };
+    assert.equal((await fixture.repository.saveNote(note)).success, true);
+
+    // 40 days since the last edit: the mtime the rename into Trash preserves.
+    const oldTime = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    await fs.utimes(path.join(fixture.notesDir, 'Old but freshly trashed.html'), oldTime, oldTime);
+
+    assert.equal((await fixture.repository.deleteNote(note.id)).success, true);
+
+    const trashed = await fixture.repository.loadTrash();
+    assert.equal(trashed.length, 1);
+    assert.ok(
+        Date.now() - new Date(trashed[0].deletedAt).getTime() < 10_000,
+        'deletedAt must be the deletion moment, not the 40-day-old edit time'
+    );
+});
+
+test('deleteNote returns the note to the notes folder when the deletion stamp fails', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    const note = {
+        id: 5151,
+        title: 'Stamp fails',
+        content: '<p>must stay active</p>',
+        createdAt: '2026-06-26T00:00:00.000Z',
+        updatedAt: '2026-06-26T00:00:00.000Z'
+    };
+    assert.equal((await fixture.repository.saveNote(note)).success, true);
+
+    const failingFs = createFsDouble(fs, {
+        utimes: async () => { throw new Error('simulated utimes failure'); },
+    });
+    const guarded = createNoteRepository({
+        notesDir: fixture.notesDir,
+        trashDir: fixture.trashDir,
+        corruptedDir: fixture.corruptedDir,
+        enqueue: work => Promise.resolve().then(work),
+        fsPromises: failingFs,
+    });
+
+    const result = await guarded.deleteNote(note.id);
+    assert.equal(result.success, false);
+    assert.match(result.error, /stamp/i);
+    assert.deepEqual((await fixture.repository.loadNotes()).notes.map(item => item.id), [note.id]);
+    assert.deepEqual(await fixture.repository.loadTrash(), []);
+});
+
+test('emptyTrash reports failure and the removed count when a file cannot be deleted', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    await fs.writeFile(path.join(fixture.trashDir, 'One.html'), '<p>one</p>');
+    await fs.writeFile(path.join(fixture.trashDir, 'Two.html'), '<p>two</p>');
+
+    const failingFs = createFsDouble(fs, {
+        unlink: async filePath => {
+            if (String(filePath).endsWith('Two.html')) {
+                const error = new Error('simulated locked file');
+                error.code = 'EBUSY';
+                throw error;
+            }
+            return fs.unlink(filePath);
+        },
+    });
+    const guarded = createNoteRepository({
+        notesDir: fixture.notesDir,
+        trashDir: fixture.trashDir,
+        corruptedDir: fixture.corruptedDir,
+        enqueue: work => Promise.resolve().then(work),
+        fsPromises: failingFs,
+    });
+
+    const result = await guarded.emptyTrash();
+    assert.equal(result.success, false);
+    assert.equal(result.count, 1, 'the one file that could be removed is counted');
+    assert.deepEqual(result.failed, ['Two.html']);
+    assert.deepEqual(await fs.readdir(fixture.trashDir), ['Two.html']);
+
+    // The retry (a later Empty Trash) removes the leftover file.
+    const retried = await fixture.repository.emptyTrash();
+    assert.equal(retried.success, true);
+    assert.equal(retried.count, 1);
+    assert.deepEqual(await fs.readdir(fixture.trashDir), []);
+});
+
+test('loadTrash surfaces an unreadable Trash folder instead of reporting it empty', async t => {
+    const fixture = await createFixture();
+    t.after(() => fs.rm(fixture.root, { recursive: true, force: true }));
+
+    const repository = createNoteRepository({
+        notesDir: fixture.notesDir,
+        trashDir: path.join(fixture.root, 'missing-trash'),
+        corruptedDir: fixture.corruptedDir,
+        enqueue: work => Promise.resolve().then(work),
+    });
+
+    await assert.rejects(repository.loadTrash(), /ENOENT/);
+});

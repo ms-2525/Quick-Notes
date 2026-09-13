@@ -5,6 +5,16 @@
  * (data-loss guard), so every scenario keeps at least one note alive.
  */
 const { test, expect } = require('../helpers/fixtures');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Backdates a file's last-modified time to prove retention-clock behaviour. */
+async function backdateFile(filePath, days) {
+    const past = new Date(Date.now() - days * DAY_MS);
+    await fs.promises.utimes(filePath, past, past);
+}
 
 test.describe('Trash & recovery', () => {
     test('deleting a note moves it to Trash and restoring brings it back', async ({ session }) => {
@@ -116,5 +126,64 @@ test.describe('Trash & recovery', () => {
         await session.openTrashPanel();
         await expect(page.locator('.trash-item')).toHaveCount(0);
         expect(session.listTrashFiles()).toHaveLength(0);
+    });
+
+    test('deleting a note last edited long ago keeps its full 35 days in Trash', async ({ session }) => {
+        await session.createNote('Keeper', 'stays in the list');
+        await session.createNote('Long-lived', 'edited long ago');
+
+        // The active note is 40 days old on disk; only the deletion moment
+        // matters for retention.
+        await backdateFile(path.join(session.notesDir, 'Long-lived.html'), 40);
+
+        await session.openNotesPanel();
+        const row = session.noteRow('Long-lived');
+        await row.hover();
+        await row.locator('[data-note-action="delete"]').click();
+        await expect(session.page.locator('#notes-count')).toHaveText('1');
+
+        // The trash copy itself is stamped with the deletion time.
+        const trashFiles = session.listTrashFiles();
+        expect(trashFiles).toHaveLength(1);
+        const trashFile = path.join(session.trashDir, trashFiles[0]);
+        expect(Date.now() - fs.statSync(trashFile).mtimeMs).toBeLessThan(60_000);
+
+        // Restart: the boot prune must keep the freshly deleted note.
+        await session.restart();
+        await session.openNotesPanel();
+        await session.openTrashPanel();
+        await expect(session.page.locator('.trash-item-title')).toHaveText('Long-lived');
+
+        await session.page.locator('.trash-restore-btn').click();
+        await expect(session.page.locator('#notes-count')).toHaveText('2');
+        expect(session.listNoteFiles().sort()).toEqual(['Keeper.html', 'Long-lived.html']);
+    });
+
+    test('a Trash entry past its 35 days is pruned on the next launch', async ({ session }) => {
+        await session.createNote('Keeper', 'stays in the list');
+        await session.createNote('Expired', 'will be pruned');
+
+        await session.openNotesPanel();
+        const row = session.noteRow('Expired');
+        await row.hover();
+        await row.locator('[data-note-action="delete"]').click();
+        await expect(session.page.locator('#notes-count')).toHaveText('1');
+
+        const [trashFile] = session.listTrashFiles();
+        expect(trashFile).toBeTruthy();
+        await backdateFile(path.join(session.trashDir, trashFile), 40);
+
+        await session.restart();
+        await expect
+            .poll(() => session.listTrashFiles().length, {
+                timeout: 15_000,
+                message: 'expired trash entry pruned on load',
+            })
+            .toBe(0);
+
+        await session.openNotesPanel();
+        await session.openTrashPanel();
+        await expect(session.page.locator('.trash-item')).toHaveCount(0);
+        await expect(session.page.locator('.trash-empty')).toHaveText('Trash is empty');
     });
 });

@@ -112,6 +112,7 @@ Renderer must not import Electron, Node FS, or raw IPC.
 | `notes-list.js` | Search/tag filter helpers + sidebar list controller (`createNotesListController`) |
 | `note-search-bar.js` | Find-in-note bar controller (`createNoteSearchBarController`): debounced query input (`TIMING.SEARCH_DEBOUNCE_MS`), Enter/Shift+Enter step direction, "N of M" count label, prev/next/close buttons (count warning-tinted while nothing matches); owns no search logic — matches come from the Tiptap adapter |
 | `trash-list.js` | Trash panel list controller (`createTrashListController`); merge/sort helpers |
+| `trash-prune.js` | Expired-Trash selection + prune orchestration (`pruneExpiredTrashNotes`; load/delete injected); reports per-item failures |
 | `corrupted-list.js` | Note-recovery list controller (`createCorruptedListController`, Settings → Note recovery): row DOM, empty/load-failure states, delegated `data-corrupted-action="restore"`; owns `formatByteSize`; keeps the Settings-card chrome, not the trash skin |
 | `tags.js` | Tag domain rules + selector/filter UI controller; `note.tags` on the note object is the single source of truth; delegated clicks; persists via pending-save |
 | `settings-helpers.js` | Settings compare helpers + panel bindings / live apply (`createSettingsController`) — appearance, dock, fonts, backup status, image cleanup; no list DOM |
@@ -285,11 +286,11 @@ Owned by `src/main/note-format.js`.
 |-----------|----------|
 | `loadNotes()` | Parse active `.html`; move unparsable to Corrupted; return `{ notes, corrupted }` |
 | `saveNote(note)` | Validate id; sanitize title; collision-safe path; write `.tmp` then rename; delete old file only after success if path changed |
-| `deleteNote` | Move active → Trash (unique name) |
+| `deleteNote` | Move active → Trash (unique name); stamp the trash copy's mtime with the deletion time (retention clock); on stamp failure move it back and report |
 | `restoreNote` | Move Trash → active (unique name) |
-| `loadTrash` | Parse trash; `deletedAt` from mtime |
+| `loadTrash` | Parse trash; `deletedAt` = trash-file mtime (set at deletion); a readdir failure rejects instead of reporting empty |
 | `permanentDelete` | Unlink trash file by id |
-| `emptyTrash` | Unlink all trash `.html` (Trash panel header button) |
+| `emptyTrash` | Unlink all trash `.html` (Trash panel header button); returns `{success,count,failed}` — failure when any file could not be removed |
 | `loadCorrupted` / `restoreCorrupted` | List / recovery parse + new active note + delete source (UI: Settings → Note recovery) |
 
 ---
@@ -433,7 +434,7 @@ Copies **active note `.html` only** (top-level under `notes/`) — not Trash, Co
 
 ## Trash and Corrupted
 
-**Trash:** soft-delete moves; restore moves back; permanent delete unlinks; Empty Trash unlinks every trash `.html` (Trash panel header button: confirm → flush pending saves → `emptyTrash` IPC → info/error toast). Renderer prunes items older than 35 days via permanent delete. UI: restore, per-item permanent delete, Empty Trash, trash preview.
+**Trash:** soft-delete moves (deletion time stamped on the trash copy); restore moves back; permanent delete unlinks; Empty Trash unlinks every trash `.html` (Trash panel header button: confirm → flush pending saves → `emptyTrash` IPC → info/error toast). Renderer prunes items whose deletion stamp is older than 35 days via `pruneExpiredTrashNotes` (failed removals are reported and retried on the next load). Empty Trash checks a fresh Trash listing for "already empty", and a partial failure keeps the remaining files listed. UI: restore, per-item permanent delete, Empty Trash, trash preview.
 
 **Corrupted:** unparsable active files moved during `loadNotes` (boot toast points to recovery). UI: **Settings → Note recovery** — list with per-item Restore; restore parses the file, writes a fresh active note with a new id, and deletes the corrupted source.
 

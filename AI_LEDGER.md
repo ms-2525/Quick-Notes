@@ -103,7 +103,7 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
 - The renderer never writes active notes: saves flow through the main-process serialized queue (temp-write → rename); an old note file is deleted only after its replacement is written.
 - Find-in-note highlights are decoration-only (`NoteSearchHighlight`): search transactions never touch document content or undo history, so searching never saves a note.
 - Close handshake: `prepare-for-close` → renderer flushes saves → `close-ready`; force exit only after the timeout.
-- Trash (auto-prune) and Corrupted recovery behavior preserved.
+- Trash retention runs from the deletion stamp (trash-file mtime), never the note's last edit time; unreadable listings and failed prunes are surfaced, never silent. Corrupted recovery behavior preserved.
 - Single AppBar registration; dock operations serialized; app exit releases the AppBar.
 - Docked = non-resizable + capture-protected; undock restores floating bounds, min size, always-on-top, resizable.
 - `dockState` is runtime flags only (`isDocked`, `captureProtectionEnabled`); settings-derived dock values are composed at the IPC boundaries by `composePublicDockState()` — never write `dockSide`/`dockWidth`/`floatingAlwaysOnTop` copies back onto the bag.

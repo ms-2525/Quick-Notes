@@ -35,6 +35,7 @@ const {
     titleCounterState,
 } = require('./renderer/note-text.js');
 const { createTrashListController } = require('./renderer/trash-list.js');
+const { pruneExpiredTrashNotes } = require('./renderer/trash-prune.js');
 const { createCorruptedListController } = require('./renderer/corrupted-list.js');
 const { createSettingsController } = require('./renderer/settings-helpers.js');
 const { createTagsController } = require('./renderer/tags.js');
@@ -94,15 +95,20 @@ function getSortedActiveNotes(notes = getActiveNotes()) {
 }
 
 async function pruneTrashFiles() {
-    // Check trash folder for files older than retention period and delete them
-    const now = Date.now();
+    // Retention runs from the deletion stamp the repository writes when a note
+    // is trashed. Expired items are permanently deleted once per load; ones
+    // that cannot be deleted stay in Trash and are reported.
     try {
-        const trashNotes = await callApi('loadTrash');
-        for (const note of trashNotes) {
-            const deletedTime = new Date(note.deletedAt).getTime();
-            if (!Number.isNaN(deletedTime) && now - deletedTime > TRASH_RETENTION_MS) {
-                await callApi('permanentDelete', note.id);
-            }
+        const { failures } = await pruneExpiredTrashNotes({
+            loadTrashNotes: () => callApi('loadTrash'),
+            permanentDelete: noteId => callApi('permanentDelete', noteId),
+            retentionMs: TRASH_RETENTION_MS,
+        });
+        if (failures.length > 0) {
+            reportActionFailure(
+                `Could not remove ${failures.length} old item(s) from the Trash; they will be retried next launch.`,
+                failures
+            );
         }
     } catch (error) {
         reportActionFailure('Could not clean old items from the Trash.', error);
@@ -2545,9 +2551,17 @@ async function permanentlyDeleteNote(noteId, event) {
  * any open trash preview must hand the editor back to the active note).
  */
 async function emptyTrash() {
-    // Nothing to delete: friendly info toast instead of a scary confirm.
-    const hasDeletedNotes = state.notes.some(isNoteDeleted);
-    if (!hasDeletedNotes) {
+    // "Already empty" is decided from the actual Trash folder, never from
+    // in-memory state that may not have loaded; an unreadable Trash is an
+    // error to surface, not an empty Trash to claim.
+    let trashNotes;
+    try {
+        trashNotes = await callApi('loadTrash');
+    } catch (error) {
+        reportActionFailure('Could not check the Trash.', error);
+        return;
+    }
+    if (!Array.isArray(trashNotes) || trashNotes.length === 0) {
         showNotification('Trash is already empty.', 'info');
         return;
     }
@@ -2567,6 +2581,16 @@ async function emptyTrash() {
     }
     if (!result?.success) {
         reportActionFailure('Could not empty the Trash.', result?.error);
+        // Some files may be gone: keep only the entries still on disk so the
+        // panel cannot show ghost rows, and leave a preview of a deleted file.
+        const survivors = new Set(result?.failed || []);
+        state.notes = state.notes.filter(note => !isNoteDeleted(note) || survivors.has(note.filename));
+        if (state.isTrashPreviewing
+            && !state.notes.some(note => note.id === state.trashPreviewNoteId)) {
+            restoreEditorAfterTrashPreview();
+        }
+        renderNotesList();
+        void renderTrashList();
         return;
     }
 

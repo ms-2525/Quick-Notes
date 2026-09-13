@@ -146,7 +146,24 @@ function createNoteRepository({
                 const match = await findNoteFileById(notesDir, noteId);
                 if (!match) return { success: false, error: 'Note not found' };
                 const trashName = await getUniqueFilename(trashDir, match.filename);
-                await fs.rename(match.filepath, path.join(trashDir, trashName));
+                const trashPath = path.join(trashDir, trashName);
+                await fsPromises.rename(match.filepath, trashPath);
+
+                // Retention runs from the deletion moment, not the last edit:
+                // the rename keeps the file's old mtime, so stamp "now" on the
+                // trash copy. If the stamp fails the note goes back — trashing
+                // it with an old timestamp would prune it on the next load.
+                const now = new Date();
+                try {
+                    await fsPromises.utimes(trashPath, now, now);
+                } catch (stampError) {
+                    try {
+                        await fsPromises.rename(trashPath, match.filepath);
+                    } catch (revertError) {
+                        console.error('Failed to restore note after failed Trash stamp:', revertError);
+                    }
+                    return { success: false, error: `Could not stamp the Trash file: ${stampError.message}` };
+                }
                 return { success: true, trashName };
             } catch (error) {
                 return { success: false, error: error.message };
@@ -234,27 +251,26 @@ function createNoteRepository({
     }
 
     async function loadTrash() {
-        try {
-            const notes = [];
-            for (const filename of await fs.readdir(trashDir)) {
-                if (!filename.endsWith('.html')) continue;
-                const filepath = path.join(trashDir, filename);
-                try {
-                    const stats = await fs.stat(filepath);
-                    if (stats.isDirectory()) continue;
-                    const result = parseNoteHtml(await fs.readFile(filepath, 'utf8'), filename);
-                    if (result.success && result.note) {
-                        result.note.deletedAt = stats.mtime.toISOString();
-                        notes.push(result.note);
-                    }
-                } catch (error) {
-                    console.error('Failed to read trash note:', filename, error);
+        const notes = [];
+        // A readdir failure must propagate: an unreadable Trash folder is an
+        // error to surface, never an empty Trash to report.
+        for (const filename of await fs.readdir(trashDir)) {
+            if (!filename.endsWith('.html')) continue;
+            const filepath = path.join(trashDir, filename);
+            try {
+                const stats = await fs.stat(filepath);
+                if (stats.isDirectory()) continue;
+                const result = parseNoteHtml(await fs.readFile(filepath, 'utf8'), filename);
+                if (result.success && result.note) {
+                    // The trash copy's mtime is stamped at deletion time.
+                    result.note.deletedAt = stats.mtime.toISOString();
+                    notes.push(result.note);
                 }
+            } catch (error) {
+                console.error('Failed to read trash note:', filename, error);
             }
-            return notes;
-        } catch {
-            return [];
         }
+        return notes;
     }
 
     function permanentDelete(noteId) {
@@ -272,21 +288,31 @@ function createNoteRepository({
 
     function emptyTrash() {
         return enqueue(async () => {
+            const failed = [];
+            let count = 0;
             try {
-                let count = 0;
                 for (const filename of await fs.readdir(trashDir)) {
                     if (!filename.endsWith('.html')) continue;
                     try {
-                        await fs.unlink(path.join(trashDir, filename));
+                        await fsPromises.unlink(path.join(trashDir, filename));
                         count += 1;
                     } catch (error) {
                         console.error('Failed to delete trash file:', filename, error);
+                        failed.push(filename);
                     }
                 }
-                return { success: true, count };
             } catch (error) {
-                return { success: false, error: error.message };
+                return { success: false, count, failed, error: error.message };
             }
+            if (failed.length > 0) {
+                return {
+                    success: false,
+                    count,
+                    failed,
+                    error: `Could not delete ${failed.length} of ${failed.length + count} Trash item(s)`,
+                };
+            }
+            return { success: true, count, failed };
         });
     }
 
