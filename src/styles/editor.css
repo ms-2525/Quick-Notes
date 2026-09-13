@@ -466,6 +466,103 @@
     content: 'H3';
 }
 
+/* ========================================
+   FIND IN NOTE BAR
+   Slim strip between the note title and the editor. Opened by the
+   bottom-bar magnifier button or Ctrl+Shift+F. The action buttons reuse
+   the .bottom-bar-btn recipe (chrome.css) so every icon control in the
+   app looks and behaves the same; this section only adds placement.
+   ======================================== */
+.note-search-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    background: var(--bg-chrome);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+/* display:flex above would beat the default [hidden] behavior — restate it */
+.note-search-bar[hidden] {
+    display: none;
+}
+
+.note-search-input {
+    flex: 1;
+    min-width: 0;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    color: var(--text);
+    font-size: 12px;
+    padding: 4px 10px;
+    outline: none;
+    transition: all var(--transition-fast);
+}
+
+.note-search-input:hover {
+    background: var(--bg-input-hover);
+    border-color: var(--border-strong);
+}
+
+.note-search-input:focus {
+    background: var(--bg-input-focus);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.note-search-input::placeholder {
+    color: var(--text-muted);
+    opacity: 0.6;
+}
+
+.note-search-count {
+    font-size: 11px;
+    /* Secondary (not muted) text: the label carries real information, so it
+       must clear WCAG AA on the chrome (measured 6.3:1; muted was 4.38:1). */
+    color: var(--text-secondary);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    /* Shrinkable: at docked-minimum widths the label ellipsizes instead of
+       pushing the prev/next/close buttons out of view. */
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* "No matches" is a state, not just another count (≈7:1 on the chrome). */
+.note-search-count.no-matches {
+    color: var(--warning);
+}
+
+.note-search-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.note-search-btn {
+    min-width: 22px;
+    height: 22px;
+    padding: 3px;
+}
+
+/* Match highlights — decoration classes from the editor bundle. Every hit
+   gets the yellow wash; the visited hit gets the solid block. Decorations
+   never change the document, so these styles can never reach saved HTML. */
+.ProseMirror .search-match {
+    background: var(--search-match-bg);
+    border-radius: 2px;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
+.ProseMirror .search-match-active {
+    background: var(--search-match-active-bg);
+    color: var(--search-match-active-text);
+}
+
 .editor h4::after {
     content: 'H4';
 }

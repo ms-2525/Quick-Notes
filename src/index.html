@@ -333,6 +333,7 @@
                     <h3>View</h3>
                     <div class="help-item"><kbd>F11</kbd> <span>Focus mode (distraction-free)</span></div>
                     <div class="help-item"><kbd>Ctrl</kbd> + <kbd>F</kbd> <span>Focus search</span></div>
+                    <div class="help-item"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> <span>Find in note (Enter: next, Shift+Enter: previous)</span></div>
                     <div class="help-item"><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>T</kbd> <span>Toggle always on top</span></div>
                 </div>
                 <div class="help-section">
@@ -420,6 +421,31 @@
                         </svg>
                     </button>
                 </div>
+                <!-- FIND IN NOTE BAR: opened by the bottom-bar magnifier
+                     button or Ctrl+Shift+F. Highlights are visual-only
+                     decorations from the editor bundle — never saved
+                     content. Esc or × closes it. -->
+                <div id="note-search-bar" class="note-search-bar" role="search" aria-label="Find in note" hidden>
+                    <input type="text" id="note-search-input" class="note-search-input" placeholder="Find in note..." autocomplete="off" aria-label="Find in note">
+                    <span id="note-search-count" class="note-search-count" aria-live="polite"></span>
+                    <div class="note-search-actions">
+                        <button type="button" id="note-search-prev-btn" class="bottom-bar-btn note-search-btn" aria-label="Previous match (Shift+Enter)" data-tooltip="Previous match">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z"/>
+                            </svg>
+                        </button>
+                        <button type="button" id="note-search-next-btn" class="bottom-bar-btn note-search-btn" aria-label="Next match (Enter)" data-tooltip="Next match">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/>
+                            </svg>
+                        </button>
+                        <button type="button" id="note-search-close-btn" class="bottom-bar-btn note-search-btn" aria-label="Close find bar (Escape)" data-tooltip="Close">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                                <path d="M18 6 6 18M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
                 <div id="editor" class="editor scroll-thin"
                     placeholder="Start typing…&#10;&#10;Type at the start of a line, then Space:&#10;-  or *   bullet list&#10;1.         numbered list&#10;[]         checkbox&#10;# ## ###   headings&#10;---        divider&#10;&#10;Ctrl+B / Ctrl+I / Ctrl+U  bold / italic / underline&#10;Ctrl+S  save · Ctrl+;  date/time&#10;Tables: toolbar button or paste from Excel/Sheets"></div>
             </div>
@@ -472,6 +498,17 @@
                         <path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
                     </svg>
                 </button>
+
+                <!-- Find in Note: opens the slim find bar between the note
+                     title and the editor. Ctrl+F is the notes-list search,
+                     so find-in-note rides Ctrl+Shift+F. -->
+                <button id="note-search-btn" class="bottom-bar-btn" aria-label="Find in note" data-tooltip="Find in note" data-shortcut="Ctrl+Shift+F" aria-pressed="false">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="7"/>
+                        <path d="m20 20-3.8-3.8"/>
+                    </svg>
+                </button>
+
 
                 <!-- Tag Selector Button -->
                 <div class="tag-selector-container">

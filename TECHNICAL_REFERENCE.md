@@ -60,6 +60,7 @@ Electron Builder `files`: `main.js`, `preload.js`, `src/**/*` (explicitly exclud
 - BrowserWindow creation/lifecycle and spellcheck context menu
 - Directory creation and image-folder migration
 - Window lifecycle wiring for safe/force close (logic in `safe-close.js`)
+- Background wake-up policy: `app.commandLine.appendSwitch` with `disable-features=CalculateNativeWinOcclusion` and `disable-backgrounding-occluded-windows` (before `app.whenReady()`), plus `webPreferences.backgroundThrottling: false` — the transparent, frameless window can be misjudged as occluded and Chromium otherwise pauses/throttles hidden renderers; waking from that paused state made the first seconds of typing lag after a long idle
 - Settings state + serialized settings updates
 - Screen-capture protection
 - Window controls and composition of services
@@ -109,6 +110,7 @@ Renderer must not import Electron, Node FS, or raw IPC.
 | `keyboard-shortcuts.js` | Escape priority + Ctrl shortcut resolution |
 | `save-controller.js` | Debounced serialized saves; claim-before-write; single pending path |
 | `notes-list.js` | Search/tag filter helpers + sidebar list controller (`createNotesListController`) |
+| `note-search-bar.js` | Find-in-note bar controller (`createNoteSearchBarController`): debounced query input (`TIMING.SEARCH_DEBOUNCE_MS`), Enter/Shift+Enter step direction, "N of M" count label, prev/next/close buttons (count warning-tinted while nothing matches); owns no search logic — matches come from the Tiptap adapter |
 | `trash-list.js` | Trash panel list controller (`createTrashListController`); merge/sort helpers |
 | `corrupted-list.js` | Note-recovery list controller (`createCorruptedListController`, Settings → Note recovery): row DOM, empty/load-failure states, delegated `data-corrupted-action="restore"`; owns `formatByteSize`; keeps the Settings-card chrome, not the trash skin |
 | `tags.js` | Tag domain rules + selector/filter UI controller; `note.tags` on the note object is the single source of truth; delegated clicks; persists via pending-save |
@@ -354,8 +356,9 @@ Does not rely on async `beforeunload`.
 | `insertTable({ rows, cols, withHeaderRow })` | Default 3×3 with header |
 | `selectTableCellAtPoint`, `runTableCommand` | Table UI commands |
 | `scrollToSelection(container, typewriterMode)` | Cursor scroll; typewriter mode parks the caret one text row below the 40%-of-editor-height anchor line (one caret-height, so it stays one row at any font size) and adds tail padding below the last line so end-of-note typing still reaches the parked line (`src/editor/typewriter-scroll.js`) |
+| `setNoteSearch(query)`, `noteSearchStep(direction)`, `clearNoteSearch()`, `getNoteSearchState()`, `focusPreserveSelection()` | Find in note: matches + active index computed by `src/editor/note-search.js`, rendered as `NoteSearchHighlight` decorations; wrap-around stepping; `getNoteSearchState` feeds the "N of M" count |
 
-Configured extensions: `StarterKit` (link/underline off; `horizontalRule: false` — the divider node is provided by `QuickNotesHorizontalRule` instead; `trailingNode: { notAfter: [bulletList, orderedList, taskList, heading, blockquote] }` so a converted list, heading, or quote is never followed by an auto-inserted blank paragraph — the blank line used to make the next Enter look like a double line break; horizontal rules and code blocks keep the trailing paragraph so the caret/clicks can land below them), `Underline`, `TextStyle`, `Color`, `Link`, `Image`, `TaskList`/`TaskItem` (nested), `TableKit` (resizable, min cell 60, wrapper), `Typography`, `QuickNotesInputRules` (registered before `StarterKit`), `QuickNotesHorizontalRule`, `AdjacentDividerDeletion`, `CollapsibleHeadings`, `Placeholder`.
+Configured extensions: `StarterKit` (link/underline off; `horizontalRule: false` — the divider node is provided by `QuickNotesHorizontalRule` instead; `trailingNode: { notAfter: [bulletList, orderedList, taskList, heading, blockquote] }` so a converted list, heading, or quote is never followed by an auto-inserted blank paragraph — the blank line used to make the next Enter look like a double line break; horizontal rules and code blocks keep the trailing paragraph so the caret/clicks can land below them), `Underline`, `TextStyle`, `Color`, `Link`, `Image`, `TaskList`/`TaskItem` (nested), `TableKit` (resizable, min cell 60, wrapper), `Typography`, `QuickNotesInputRules` (registered before `StarterKit`), `QuickNotesHorizontalRule`, `AdjacentDividerDeletion`, `CollapsibleHeadings`, `Placeholder`, `NoteSearchHighlight` (find-in-note decorations — UI-only, never serialized).
 
 Also in editor props: space shortcuts, table triple-click, table mousedown selection, table HTML paste.
 
@@ -379,6 +382,18 @@ Block-start patterns → Tiptap commands (lists, tasks, HR, headings), applied b
 ### Collapsible headings
 
 Plugin state only; click gutter toggles; not serialized to note HTML. Fold state is cleared whenever note content is swapped (`setContent`/`clear` dispatch a clear-meta to the plugin) — otherwise a heading folded in one note would hide the same-position content in the next note. Hidden blocks: top-level siblings after the heading until a same-or-higher-level heading or a horizontal rule. The toggle/`H1`–`H6` tabs render 16px left of the heading text (`left: -16px` in `editor.css`). Invariant: title and body text always start 22px from the window edge in EVERY mode and width — normal mode via the editor's 22px padding (also enforced at ≤220px widths in `responsive.css`, replacing older 10px/20px values that let the tabs clip), focus mode via a ProseMirror gutter of `calc(22px - 2 * var(--focus-mode-edge-gap))` plus a title left padding of `calc(22px - var(--focus-mode-edge-gap))` in `layout.css`, because the editor's own padding must stay near-zero. `tests/e2e/focus-mode.spec.js` guards both the near-zero padding and the no-sideways-jump invariant on F11; the tabs therefore always sit 6px from the edge.
+
+### Find in note (Ctrl+Shift+F)
+
+Substring search inside the current note, opened from the bottom-bar magnifier or `Ctrl+Shift+F` (Ctrl+F remains the notes-list search). Matching is a pure engine, `src/editor/note-search.js`: `collectMatches` (case-insensitive, regex metacharacters escaped, 2000-match cap; matches never span text-node boundaries — a word broken across formatting boundaries counts as two matches), `nextMatchIndex` (wrap-around stepping) and `pickInitialMatchIndex` (first match at/after the caret, else the first match).
+
+`NoteSearchHighlight` (`tiptap-editor.js`) renders matches as ProseMirror **decorations** driven by a `PluginKey` state — yellow for every match, a stronger style for the active one (`.ProseMirror .search-match` / `.search-match-active` in `editor.css`, colours tokenized in `tokens.css`). Invariants:
+
+- Decorations only: highlight state is never document content, so searching cannot dirty the note, trigger a save or reach disk. All search transactions set `addToHistory: false`, and `onUpdate` ignores `noteSearchKey` transactions (no phantom saves).
+- `app.js` owns the bar UI via `createNoteSearchBarController` (`renderer/note-search-bar.js`): debounced query (`TIMING.SEARCH_DEBOUNCE_MS`), Enter = next / Shift+Enter = previous, "N of M" count label, prev/next/close buttons. The bar closes and highlights clear on note switch and on editor clear; reopening keeps the last query.
+- Esc closes the bar after the table menu and quick menus, before focus mode (`ESCAPE_ACTION_PRIORITY`).
+
+Guards: `test/note-search.test.js` (engine edge cases — overlap, 2000 cap, punctuation/unicode, wrap indices — count-label phrasing, bar controller) and `tests/e2e/editor-find.spec.js` (real-app run: open via shortcut/magnifier, substring highlights + moving active match, wrap-around navigation, live recompute while typing, Esc/×/note-switch close with focus policy, and the decorations-never-save invariant proven against the note file on disk). The bar's own layout is guarded at the narrowest floating width (200px) by the same spec; visual states can be reviewed with `npm run shots:find`.
 
 ### App-owned integrations (outside Tiptap)
 
@@ -460,11 +475,11 @@ Reapplied after window create, settings update, dock, undock, dock-failure clean
 
 ## Renderer UI Architecture
 
-Important `state` fields: `notes`, `currentNoteId`, `searchQuery`, `selectedTag`, `pendingSaveNoteId`, dock flags, `settings`, dock split, trash preview, focus mode, `richEditor`, etc. Tag UI is driven by `tagsController` (`src/renderer/tags.js`); sidebar/trash lists by `notesListController` / `trashListController`; timer/queue live only in `save-controller.js`.
+Important `state` fields: `notes`, `currentNoteId`, `searchQuery`, `selectedTag`, `pendingSaveNoteId`, dock flags, `settings`, dock split, trash preview, focus mode, `isNoteSearchVisible` (find-in-note bar), `richEditor`, etc. Tag UI is driven by `tagsController` (`src/renderer/tags.js`); sidebar/trash lists by `notesListController` / `trashListController`; timer/queue live only in `save-controller.js`.
 
 Dynamic lists use delegated actions: `data-note-action`, `data-trash-action`, `data-corrupted-action` (each wired inside its own list module — `notes-list.js`, `trash-list.js`, `corrupted-list.js`).
 
-Keyboard: `resolveKeyboardIntent` / `resolveEscapeAction` (see README shortcut table). Escape priority order is defined in `keyboard-shortcuts.js` (the Focus Mode quick menu closes before Focus Mode itself). The document keydown handler skips keys another handler already consumed (`event.defaultPrevented`) — that keeps Tiptap's Mod+B/I/U from double-toggling — except **Escape**: ProseMirror's key capture preventDefaults Esc/Enter unconditionally (`captureKeyDown`) without consuming them semantically, so Escape must run the app's priority chain even when the editor is focused; otherwise the table context menu could never be dismissed with Esc.
+Keyboard: `resolveKeyboardIntent` / `resolveEscapeAction` (see README shortcut table). Escape priority order is defined in `keyboard-shortcuts.js` (the Focus Mode quick menu and the find-in-note bar close before Focus Mode itself). The document keydown handler skips keys another handler already consumed (`event.defaultPrevented`) — that keeps Tiptap's Mod+B/I/U from double-toggling — except **Escape**: ProseMirror's key capture preventDefaults Esc/Enter unconditionally (`captureKeyDown`) without consuming them semantically, so Escape must run the app's priority chain even when the editor is focused; otherwise the table context menu could never be dismissed with Esc.
 
 Peek hover: pointer "inside" comes from two independent feeds — renderer `mouseenter`/`mousemove`/`mouseleave` IPC (`notifyPeekHoverStart`/`End`) and a main-process OS-cursor poll (`peekService.pollPointer`, interval in `main.js`, `TIMING.PEEK_POINTER_POLL_MS`) that covers Electron drag regions where DOM mouse events never fire. Either feed saying "inside" keeps the window open; a leave starts the same grace timer as a blur so a bogus drag-region leave is cancelled by the next move.
 
@@ -525,6 +540,7 @@ Manual checks still needed for UX, multi-monitor dock, and screen-share.
 - Keep note mutations serialized; temp-then-rename; delete old only after new exists.
 - Preserve `flushPendingSave` before switch/delete/close and the close handshake.
 - Window is created with `show: false` and shown via `showWhenReady` (`ready-to-show`, `did-finish-load` fallback) in `main.js` — showing the window earlier puts a dead editor on screen that drops keystrokes on cold starts.
+- Background throttling stays OFF (`webPreferences.backgroundThrottling: false` plus the occlusion switches in `main.js`): the notes window must type instantly after hours idle; re-enabling throttling resurrects the "first keystrokes crawl after returning to the app" bug.
 - The daily backup (`runAutoBackup`) is backgrounded at the end of renderer `init()`; do not move it back before `selectInitialNote()` — it would delay the first note and re-open the wipe-typed-text race.
 - Tiptap owns structural editing; AppBar ops stay serialized; no double registration.
 - Do not hand-edit generated bundles.

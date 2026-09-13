@@ -17,9 +17,12 @@ function makeEvent(overrides) {
 }
 
 test('escape handlers follow a fixed priority order', () => {
-    assert.deepEqual(ESCAPE_ACTION_PRIORITY.slice(0, 4), [
+    assert.deepEqual(ESCAPE_ACTION_PRIORITY.slice(0, 5), [
         'tableContextMenu',
         'focusMenu',
+        // The find bar is a light editor overlay: it closes before the heavy
+        // mode switches and after the transient popups that sit above it.
+        'noteSearch',
         'focusMode',
         'trashPreview',
     ]);
@@ -75,6 +78,18 @@ test('resolveKeyboardIntent maps Ctrl shortcuts to named actions', () => {
     assert.deepEqual(
         resolveKeyboardIntent(makeEvent({ ctrlKey: true, key: ';' })),
         { kind: 'shortcut', action: 'insertDateTime', combo: ';' }
+    );
+});
+
+test('resolveKeyboardIntent maps Ctrl+Shift+F to find-in-note', () => {
+    assert.deepEqual(
+        resolveKeyboardIntent(makeEvent({ ctrlKey: true, shiftKey: true, key: 'F' })),
+        { kind: 'shortcut', action: 'findInNote', combo: 'shift+f' }
+    );
+    // Plain Ctrl+F stays the notes-list search.
+    assert.deepEqual(
+        resolveKeyboardIntent(makeEvent({ ctrlKey: true, key: 'f' })),
+        { kind: 'shortcut', action: 'focusSearch', combo: 'f' }
     );
 });
 

@@ -59,6 +59,7 @@ once in `AGENTS.md` → "Source of Truth".
 | `save-controller.js` | Debounced, serialized save queue (claim-before-write, one pending path) |
 | `notes-list.js` / `trash-list.js` / `corrupted-list.js` | Notes/trash/corrupted-recovery list DOM controllers (filter rules live only in `notes-list.js`) |
 | `note-text.js` | Empty-HTML normalization + title sanitize/counter rules — shared single source with the Tiptap adapter |
+| `note-search-bar.js` | Find-in-note bar DOM controller (debounced input, Enter/Shift+Enter steps, "N of M" count) |
 | `tags.js` | Tag domain rules + selector/filter UI (`note.tags` on the note is the one source; persists via pending-save) |
 | `settings-helpers.js` | Settings compare helpers + panel bindings / live apply |
 | `popup-position.js` | Pure anchored-popup placement (`computeAnchoredPopupPosition`) |
@@ -76,6 +77,7 @@ once in `AGENTS.md` → "Source of Truth".
 - `spreadsheet-paste.js` — TSV/plain-text → table HTML (the preferred Excel paste path).
 - `excel-table-html.js` — Excel HTML sanitize/fit: strips `on*` handlers, mso classes and noise media, trims phantom columns/spacer rows to the TSV shape; tested sibling of `spreadsheet-paste.js`. The adapter (`handleTablePaste`) only orchestrates the order: TSV → sanitized HTML → raw.
 - `typewriter-scroll.js` — Caret-park and tail-padding geometry.
+- `note-search.js` — Find-in-note matching engine: case-insensitive substring `collectMatches` (regex-escaped, 2000-match cap), `nextMatchIndex` wrap-around, `pickInitialMatchIndex`.
 
 ## IPC
 
@@ -99,6 +101,7 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
 ## Invariants (do not break)
 
 - The renderer never writes active notes: saves flow through the main-process serialized queue (temp-write → rename); an old note file is deleted only after its replacement is written.
+- Find-in-note highlights are decoration-only (`NoteSearchHighlight`): search transactions never touch document content or undo history, so searching never saves a note.
 - Close handshake: `prepare-for-close` → renderer flushes saves → `close-ready`; force exit only after the timeout.
 - Trash (auto-prune) and Corrupted recovery behavior preserved.
 - Single AppBar registration; dock operations serialized; app exit releases the AppBar.
@@ -119,5 +122,5 @@ Channel names live ONLY in `src/ipc-channels.js`, used by both `main.js` and
 
 Empty-note HTML detection · title-length warning · popup placement · tag
 list/rules · quick-menu availability · dock-split ratio · accent/danger/
-scrollbar/tooltip chrome · notification UX · save
+scrollbar/tooltip chrome · notification UX · find-in-note matching · save
 queue — reuse the gold-standard sibling above.

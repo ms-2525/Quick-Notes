@@ -32,6 +32,20 @@ const mkdir = promisify(fs.mkdir);
 const stat = promisify(fs.stat);
 const rename = promisify(fs.rename);
 
+// ========================================
+// BACKGROUND WAKE-UP POLICY (Windows)
+// ========================================
+// Quick Notes is a transparent, frameless window that can sit in the
+// background (covered, unfocused, or idle) for hours and must be instantly
+// ready to type into when the user comes back. Chromium's defaults fight
+// that: it throttles hidden-window timers and pauses renderers it believes
+// are not visible, and the native occlusion tracker can misjudge a
+// transparent/frameless window as occluded. Waking up from that paused
+// state is what made the first seconds of typing lag after a long idle.
+// These switches must be appended before `app.whenReady()` resolves.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+
 
 // ========================================
 // GLOBAL STATE
@@ -409,7 +423,13 @@ function createWindow() {
             // isolated while allowing preload to use Node's module loader.
             sandbox: false,
             devTools: false,
-            spellcheck: true
+            spellcheck: true,
+            // Never throttle this window when it sits unfocused or covered:
+            // timer throttling plus the rendering pause on a long-idle
+            // window is the wake-up cost behind "typing lags for the first
+            // seconds after returning to the app". Idle cost while covered
+            // is negligible for a notes window this small.
+            backgroundThrottling: false
         },
         icon: path.join(__dirname, 'assets/sticky-notes.ico')
     };

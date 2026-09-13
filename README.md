@@ -48,6 +48,7 @@ App-specific work around the editor:
 - Load selected note HTML into Tiptap and read `editor.getHTML()` for saving.
 - Debounced saves after updates (1.5 seconds).
 - Toolbar: bold, italic, underline, font color, image, date/time, insert table.
+- Find in note: a search bar under the note title (bottom-bar magnifier button or Ctrl+Shift+F) with highlight, next/previous and a result count.
 - Link open, image double-click open, image paste persistence, typewriter scroll (keeps the caret in the upper-middle of the editor, even when typing at the end of a note).
 - Table context menu (native Electron menu suppressed while the custom menu is open).
 - Excel/Sheets paste as editable tables.
@@ -65,6 +66,7 @@ Supported features:
 - Dividers (`---` + Space) always leave a typeable line directly below the rule — the caret lands there ready to type, also in typewriter mode. The rule appears exactly when you press Space (never mid-typing) and adds no stray characters to the next line.
 - Deleting a divider takes one press: **Backspace** at the start of the line below it, or **Delete** at the end of the line above it. You can also click the rule (it highlights blue) and press Delete, or select it with the arrow keys. `---` typed mid-sentence or inside a list stays plain text — only a line that starts with exactly `---` becomes a rule.
 - Collapsible headings (UI-only; collapse state is **not** saved into note HTML and resets when you switch notes, so folds never hide content of another note).
+- Find in note (magnifier button in the bottom bar or `Ctrl+Shift+F`): substring matching — searching "sea" finds "sea", "asea" and "aseaaas" — with yellow highlights, next/previous navigation that wraps around, and a "3 of 17" result count. Matches are case-insensitive highlights only; they are never saved into the note, and the search resets when you switch notes.
 
 Block-start shortcuts (type at the start of a line, then Space):
 
@@ -86,12 +88,13 @@ These run inside the Tiptap bundle via commands, not direct DOM mutation from `a
 | `Ctrl+S` | Save now (flush pending debounce) |
 | `Ctrl+D` | Toggle dock / sidebar mode |
 | `Ctrl+F` | Focus search and show the notes list when needed |
+| `Ctrl+Shift+F` | Find in note — `Enter` next match, `Shift+Enter` previous match, `Esc` close |
 | `Ctrl+B` / `Ctrl+I` / `Ctrl+U` | Bold / italic / underline |
 | `Ctrl+;` | Insert current date and time |
 | `Ctrl+Shift+R` | Reset floating window size; press again within 10 seconds to cycle screen positions (a pause restarts the cycle) |
 | `Ctrl+Shift+T` | Toggle always-on-top (**floating mode only**) |
 | `F11` | Toggle focus mode |
-| `Esc` | Close the topmost UI layer (table context menu → focus-mode quick menu → focus mode → trash preview → dock split drag → help → settings → trash panel → color popup → tag selector → ⋮ overflow menu) |
+| `Esc` | Close the topmost UI layer (table context menu → focus-mode quick menu → find-in-note bar → focus mode → trash preview → dock split drag → help → settings → trash panel → color popup → tag selector → ⋮ overflow menu) |
 
 The in-app shortcuts reference (the small **ⓘ** info button) lives inside the **Settings panel header** — it moved off the titlebar because shortcuts are reference material.
 
@@ -170,6 +173,15 @@ Docking uses `src/scripts/appbar.ps1` and the Windows AppBar API. Dock operation
 - Applies only when docked.
 - Uses `BrowserWindow.setContentProtection(...)`.
 - Best-effort only—test with your actual meeting/capture app before relying on it.
+
+## Performance After Idle
+
+The notes window is kept fully awake while it sits in the background (covered by other windows, unfocused, or idle):
+
+- Renderer background throttling is disabled (`backgroundThrottling: false` in `main.js`), so timers and rendering never slow down while the window is unfocused.
+- Chromium's native occlusion tracking is disabled (`disable-features=CalculateNativeWinOcclusion` + `disable-backgrounding-occluded-windows`), so a transparent window is never misjudged as invisible and paused.
+
+Together these remove the "typing lags for the first few seconds after returning to the app" wake-up delay. The trade-off is a negligible amount of idle CPU while the window is covered.
 
 ## Build and Run
 

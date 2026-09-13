@@ -8,7 +8,10 @@ playwright-report/
 
 
 # Local AI working notes and skill definitions (not part of the app)
-.scratch/
+# Exception: the audit-fixes campaign tickets are committed on purpose so
+# their status/acceptance checkboxes stay traceable (see .scratch/audit-fixes/).
+.scratch/*
+!.scratch/audit-fixes/
 clarify-vague-features/
 
 # Local design-reference screenshot (not app code)

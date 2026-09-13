@@ -1,0 +1,24 @@
+# 04 — Corrupted-note detection and visible read failures
+
+**What to build:** a genuinely malformed or unreadable note file is moved to Settings → Note recovery and warned about at boot, instead of appearing as an empty note or silently disappearing; valid empty notes keep working normally.
+
+**Blocked by:** None — can start immediately.
+
+**Status:** ready-for-agent
+
+**Read first:** audit report F-003 (and the note-repository share of F-022).
+
+**Decisions already made (do not re-litigate):**
+- Corruption is defined narrowly: a file that cannot be read at all, **or** non-empty content that contains no HTML structure whatsoever. A valid HTML document with an empty body is a normal empty note — the pinned test “note parser keeps an intentionally empty note empty” must stay green.
+- A file that cannot be read (locked/AV/permissions) is **not** moved to Corrupted (the move would fail too): it is collected as a load failure and surfaced visibly, then retried next launch.
+- Boot shows a visible warning when files were moved to recovery, pointing to Settings → Note recovery (the existing toast wording path).
+- All existing valid-note round-trip parsing behavior is unchanged; this is detection, not a parser rewrite.
+
+**Do not break:** note HTML round-trip metadata/body parsing; the Settings → Note recovery list/restore UI; backup copying (it copies files as-is).
+
+- [ ] Unit: a garbage non-HTML `.html` file in the notes folder → `loadNotes` reports it as corrupted and the file is moved into the Corrupted folder.
+- [ ] Unit: a valid note with intentionally empty content stays a normal note (existing test green).
+- [ ] Unit: an unreadable file produces a visible failure result (not a silently empty notebook) and is not moved.
+- [ ] Settings → Note recovery lists the moved file and its restore path works (existing corrupted-list behavior).
+- [ ] Boot warning appears when files were moved (unit or E2E evidence).
+- [ ] `cmd /c "npm run verify"` green; README/TECHNICAL_REFERENCE wording matches reality.

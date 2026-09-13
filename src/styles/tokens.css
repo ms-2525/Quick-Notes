@@ -44,6 +44,15 @@
     --success: #22c55e;
     --warning: #f59e0b;
 
+    /* Find in note (editor decorations): a yellow wash marks every match;
+       the match being visited gets the solid yellow block with dark text
+       so it reads clearly on the charcoal editor. The wash alpha is tuned,
+       not eyeballed: at 0.26 the default text over the wash measures ≈5.0:1
+       (WCAG AA); at the previous 0.30 it slipped to 4.28:1. */
+    --search-match-bg: rgba(250, 204, 21, 0.26);
+    --search-match-active-bg: #facc15;
+    --search-match-active-text: #241f00;
+
     /* Flat monochrome edges */
     --border: rgba(255, 255, 255, 0.08);
     --border-strong: rgba(255, 255, 255, 0.14);

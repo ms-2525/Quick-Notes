@@ -6,6 +6,10 @@
 const ESCAPE_ACTION_PRIORITY = [
     'tableContextMenu',
     'focusMenu',
+    // The find bar is a light overlay on the editor: it closes before the
+    // heavy mode switches (focus mode) and after the transient popups that
+    // sit on top of it (table menu, quick menus).
+    'noteSearch',
     'focusMode',
     'trashPreview',
     'dockSplitDrag',
@@ -27,6 +31,7 @@ const CTRL_SHORTCUT_ACTIONS = {
     i: 'italic',
     u: 'underline',
     f: 'focusSearch',
+    'shift+f': 'findInNote',
     ';': 'insertDateTime',
 };
 

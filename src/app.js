@@ -41,6 +41,7 @@ const { createTagsController } = require('./renderer/tags.js');
 const { resolveResetSizePress } = require('./renderer/reset-size.js');
 const { scrollHorizontalOnWheel } = require('./renderer/wheel-scroll.js');
 const { createTooltipController } = require('./renderer/tooltip.js');
+const { createNoteSearchBarController } = require('./renderer/note-search-bar.js');
 
 const DEFAULT_SETTINGS = { ...CONSTANTS.DEFAULT_SETTINGS };
 
@@ -49,6 +50,7 @@ const RELATIVE_TIME_REFRESH_MS = CONSTANTS.TIMING.RELATIVE_TIME_REFRESH_MS;
 const NOTE_TITLE_MAX_LENGTH = CONSTANTS.MAX_NOTE_TITLE_LENGTH;
 const TITLE_COUNTER_WARNING_RATIO = CONSTANTS.TITLE_COUNTER_WARNING_RATIO;
 const TRASH_RETENTION_MS = CONSTANTS.TRASH_RETENTION_MS;
+const NOTE_SEARCH_DEBOUNCE_MS = CONSTANTS.TIMING.SEARCH_DEBOUNCE_MS;
 
 // ========================================
 // SAVE INDICATOR
@@ -200,6 +202,13 @@ const dom = {
     fontSizeDownBtn: document.getElementById('font-size-down-btn'),
     fontSizeDisplay: document.getElementById('font-size-display'),
     insertTableBtn: document.getElementById('insert-table-btn'),
+    noteSearchBtn: document.getElementById('note-search-btn'),
+    noteSearchBar: document.getElementById('note-search-bar'),
+    noteSearchInput: document.getElementById('note-search-input'),
+    noteSearchCount: document.getElementById('note-search-count'),
+    noteSearchPrevBtn: document.getElementById('note-search-prev-btn'),
+    noteSearchNextBtn: document.getElementById('note-search-next-btn'),
+    noteSearchCloseBtn: document.getElementById('note-search-close-btn'),
     tagSelectorBtn: document.getElementById('tag-selector-btn'),
     tagSelectorDropdown: document.getElementById('tag-selector-dropdown'),
     selectedTagsDisplay: document.getElementById('selected-tags-display'),
@@ -250,6 +259,28 @@ const tooltipController = createTooltipController({
 });
 
 // ========================================
+// FIND IN NOTE BAR
+// Visibility + the highlight state live here and in the editor bundle; the
+// pure controller (renderer/note-search-bar.js) owns the input, the three
+// buttons and the count label. Highlights are editor decorations — never
+// note content — so searching can never dirty or rewrite the note.
+// ========================================
+const noteSearchBarController = createNoteSearchBarController({
+    getDom: () => ({
+        input: dom.noteSearchInput,
+        count: dom.noteSearchCount,
+        prevBtn: dom.noteSearchPrevBtn,
+        nextBtn: dom.noteSearchNextBtn,
+        closeBtn: dom.noteSearchCloseBtn,
+    }),
+    onQueryChange: query => applyNoteSearchQuery(query),
+    onNext: () => stepNoteSearch(1),
+    onPrev: () => stepNoteSearch(-1),
+    onClose: () => closeNoteSearch(),
+    debounceMs: NOTE_SEARCH_DEBOUNCE_MS,
+});
+
+// ========================================
 // APP STATE
 // ========================================
 const state = {
@@ -276,6 +307,7 @@ const state = {
     pendingSaveNoteId: null,
     relativeTimeRefreshTimer: null,
     isFocusMode: false,  // Focus mode (F11) - distraction-free writing
+    isNoteSearchVisible: false,  // Find-in-note bar open (Ctrl+Shift+F / magnifier)
     isPeekCollapsed: false,  // Peek mode strip state (reported by main process)
     richEditor: null
 };
@@ -1082,6 +1114,8 @@ function bindShellUtilityEvents() {
 }
 
 function bindEditorAndToolbarEvents() {
+    noteSearchBarController.bind();
+
     // Window focus/blur for border color
     on(window, 'focus', () => {
         dom.app?.classList.add('window-focused');
@@ -1138,6 +1172,16 @@ function bindEditorAndToolbarEvents() {
 
     on(dom.insertTableBtn, 'click', () => {
         insertTableAtCursor();
+    });
+
+    // Find in note: magnifier toggles the bar; closing hands focus back
+    // to the editor so keyboard users never land on a dead button.
+    on(dom.noteSearchBtn, 'click', () => {
+        if (state.isNoteSearchVisible) {
+            closeNoteSearch({ restoreEditorFocus: true });
+        } else {
+            setNoteSearchVisible(true);
+        }
     });
 
     on(dom.fontColorToggleBtn, 'click', (event) => {
@@ -1346,6 +1390,7 @@ function buildKeyboardUiState() {
     return {
         tableContextMenu: Boolean(dom.tableContextMenu && !dom.tableContextMenu.hidden),
         focusMenu: titlebarOverflowController.isFocusMenuVisible(),
+        noteSearch: state.isNoteSearchVisible,
         titlebarOverflowMenu: titlebarOverflowController.isOverflowMenuVisible(),
         focusMode: state.isFocusMode,
         trashPreview: state.isTrashPreviewing,
@@ -1399,6 +1444,9 @@ function runKeyboardShortcutAction(action) {
                 dom.searchInput.select();
             }
             return;
+        case 'findInNote':
+            openNoteSearchFromShortcut();
+            return;
         case 'insertDateTime':
             insertDateTimeStamp();
             return;
@@ -1414,6 +1462,9 @@ function runEscapeShortcutAction(action) {
             return;
         case 'focusMenu':
             titlebarOverflowController.setFocusMenuVisible(false);
+            return;
+        case 'noteSearch':
+            closeNoteSearch({ restoreEditorFocus: true });
             return;
         case 'focusMode':
             toggleFocusMode();
@@ -1628,6 +1679,7 @@ function setEditorContent(html) {
 }
 
 function clearEditorContent() {
+    setNoteSearchVisible(false);
     state.richEditor?.clear();
 }
 
@@ -1637,6 +1689,67 @@ function getEditorHTML() {
 
 function focusEditor(position = 'end') {
     state.richEditor?.focus(position);
+}
+
+// ========================================
+// FIND IN NOTE
+// Highlights are decorations inside the Tiptap adapter (never document
+// content), so searching can never dirty the note or reach the file on
+// disk. Query edits are debounced in the controller (SEARCH_DEBOUNCE_MS).
+// ========================================
+/** Push the count label to the editor's current search state. */
+function refreshNoteSearchCount() {
+    if (!state.isNoteSearchVisible) return;
+    noteSearchBarController.setCount(state.richEditor?.getNoteSearchState() || null);
+}
+
+/** Run (or re-run) the query against the open note and show "N of M". */
+function applyNoteSearchQuery(query) {
+    noteSearchBarController.setCount(state.richEditor?.setNoteSearch(query) || null);
+}
+
+/** Jump to the next (1) / previous (-1) match, wrapping at the ends. */
+function stepNoteSearch(direction) {
+    noteSearchBarController.setCount(state.richEditor?.noteSearchStep(direction) || null);
+}
+
+/**
+ * Show/hide the find bar. Opening focuses the input (text pre-selected);
+ * closing drops the highlights so no yellow is left behind.
+ */
+function setNoteSearchVisible(visible) {
+    const next = visible === true;
+    state.isNoteSearchVisible = next;
+    if (dom.noteSearchBar) dom.noteSearchBar.hidden = !next;
+    if (dom.noteSearchBtn) {
+        dom.noteSearchBtn.classList.toggle('active', next);
+        dom.noteSearchBtn.setAttribute('aria-pressed', String(next));
+    }
+    if (next) {
+        noteSearchBarController.focusInput({ selectAll: true });
+        applyNoteSearchQuery(noteSearchBarController.getQuery());
+    } else {
+        noteSearchBarController.cancelPendingQuery();
+        state.richEditor?.clearNoteSearch();
+        noteSearchBarController.setCount(null);
+    }
+}
+
+/** Ctrl+Shift+F: open the bar, or re-focus its input when already open. */
+function openNoteSearchFromShortcut() {
+    if (state.isNoteSearchVisible) {
+        noteSearchBarController.focusInput({ selectAll: true });
+        return;
+    }
+    setNoteSearchVisible(true);
+}
+
+/** User-initiated close (Esc / ×): hand focus back to the editor. */
+function closeNoteSearch({ restoreEditorFocus = false } = {}) {
+    setNoteSearchVisible(false);
+    if (restoreEditorFocus) {
+        state.richEditor?.focusPreserveSelection();
+    }
 }
 
 // ========================================
@@ -2270,6 +2383,9 @@ function renderTitleCounter(count) {
 
 function applyNoteToEditor(note) {
     if (!note) return;
+    // Fresh note content → the previous find no longer applies. Close the
+    // bar and drop the highlights so a stale query can never mislead.
+    setNoteSearchVisible(false);
     setEditorContent(note.content || '');
     if (dom.noteTitleInput) dom.noteTitleInput.value = note.title || '';
 
@@ -2612,6 +2728,10 @@ async function handleEditorInput(event) {
     
     // Show unsaved indicator
     updateSaveIndicator('unsaved');
+
+    // Keep the find bar's "N of M" honest while the user types (highlights
+    // recompute inside the editor bundle; only the label lives here).
+    refreshNoteSearchCount();
 
     // Debounced save — serialized via saveController to prevent concurrent writes
     scheduleDebouncedSave();

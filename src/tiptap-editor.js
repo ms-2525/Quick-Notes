@@ -30,6 +30,13 @@ import {
     typewriterScrollDelta,
     typewriterTailPadding,
 } from './editor/typewriter-scroll.js';
+// Find-in-note: pure match math (unit-tested); the plugin below adapts it
+// to ProseMirror decorations.
+import {
+    collectMatches,
+    nextMatchIndex,
+    pickInitialMatchIndex,
+} from './editor/note-search.js';
 // Empty-note HTML rule — shared single source with the renderer (app.js).
 import { normalizeEmptyHtml } from './renderer/note-text.js';
 
@@ -605,6 +612,113 @@ const TABLE_COMMANDS = new Set([
     'deleteTable',
 ]);
 
+// ========================================
+// FIND IN NOTE (highlight engine)
+// Pure matching lives in src/editor/note-search.js; this extension adapts
+// it to ProseMirror: plugin state + inline decorations. Highlights are
+// DECORATIONS ONLY — the document is never modified, so searching can
+// never dirty the note, trigger a save, or reach the file on disk.
+// ========================================
+const noteSearchKey = new PluginKey('quicknotesNoteSearch');
+
+// Safety cap so a pathological query on a huge note can never freeze the
+// editor (mirrors the default in note-search.js; kept explicit here).
+const MAX_NOTE_SEARCH_MATCHES = 2000;
+
+/**
+ * Walk every text node and collect match ranges in document positions.
+ * Matches never span nodes (a query across a bold/regular boundary is
+ * missed) — the standard trade-off for decoration-based find bars.
+ */
+function computeDocMatches(doc, query, caseSensitive) {
+    if (!query || !String(query).trim()) return [];
+    const matches = [];
+    doc.descendants((node, pos) => {
+        if (matches.length >= MAX_NOTE_SEARCH_MATCHES) return false;
+        if (!node.isText || !node.text) return;
+        const found = collectMatches(node.text, query, {
+            caseSensitive,
+            maxMatches: MAX_NOTE_SEARCH_MATCHES - matches.length,
+        });
+        for (const match of found) {
+            matches.push({ from: pos + match.from, to: pos + match.to });
+        }
+    });
+    return matches;
+}
+
+/** Put the caret on a match and let ProseMirror scroll it into view. */
+function selectMatch(tr, match) {
+    if (!match) return tr;
+    return tr
+        .setSelection(TextSelection.create(tr.doc, match.from, match.to))
+        .scrollIntoView();
+}
+
+const NoteSearchHighlight = Extension.create({
+    name: 'noteSearchHighlight',
+
+    addProseMirrorPlugins() {
+        return [
+            new Plugin({
+                key: noteSearchKey,
+                state: {
+                    init: () => ({ query: '', caseSensitive: false, matches: [], activeIndex: -1 }),
+                    apply(transaction, previous) {
+                        const meta = transaction.getMeta(noteSearchKey);
+                        let next = meta ? { ...previous, ...meta } : previous;
+
+                        // Recompute on query/case changes AND on every doc
+                        // change (typing) so highlights track live edits.
+                        if (
+                            (meta && (meta.query !== undefined || meta.caseSensitive !== undefined)) ||
+                            transaction.docChanged
+                        ) {
+                            next = {
+                                ...next,
+                                matches: computeDocMatches(transaction.doc, next.query, next.caseSensitive),
+                            };
+                        }
+
+                        // Keep the active index honest: drop it when matches
+                        // disappear, clamp when edits remove some of them.
+                        const count = next.matches.length;
+                        let { activeIndex } = next;
+                        if (count === 0) {
+                            activeIndex = -1;
+                        } else if (activeIndex >= count) {
+                            activeIndex = count - 1;
+                        } else if (activeIndex < 0) {
+                            activeIndex = 0;
+                        }
+                        return { ...next, activeIndex };
+                    },
+                },
+                props: {
+                    decorations(state) {
+                        const search = noteSearchKey.getState(state);
+                        if (!search || !search.query || search.matches.length === 0) {
+                            return DecorationSet.empty;
+                        }
+                        return DecorationSet.create(
+                            state.doc,
+                            search.matches.map((match, index) => Decoration.inline(
+                                match.from,
+                                match.to,
+                                {
+                                    class: index === search.activeIndex
+                                        ? 'search-match search-match-active'
+                                        : 'search-match',
+                                },
+                            )),
+                        );
+                    },
+                },
+            }),
+        ];
+    },
+});
+
 /**
  * How many animation frames the checkbox scroll guard keeps watching the
  * editor's scroll position after a task-checkbox toggle.
@@ -755,6 +869,7 @@ function createQuickNotesEditor(element, options = {}) {
                 emptyEditorClass: 'is-editor-empty',
                 emptyNodeClass: 'is-empty-node',
             }),
+            NoteSearchHighlight,
         ],
         editorProps: {
             attributes: {
@@ -775,7 +890,10 @@ function createQuickNotesEditor(element, options = {}) {
                 return handleTablePaste(editor, event);
             },
         },
-        onUpdate: ({ editor: instance }) => {
+        onUpdate: ({ editor: instance, transaction }) => {
+            // Find-in-note transactions only move plugin state / selection —
+            // never the document — so they must not reach the save path.
+            if (transaction.getMeta(noteSearchKey)) return;
             if (typeof options.onUpdate === 'function') {
                 // Second argument tells the renderer WHY this update happened.
                 // skipScroll is true for task-checkbox toggles, which must
@@ -835,6 +953,10 @@ function createQuickNotesEditor(element, options = {}) {
         },
         focus(position = 'end') {
             editor.commands.focus(position);
+        },
+        /** Focus without moving the caret (used when the find bar closes). */
+        focusPreserveSelection() {
+            editor.commands.focus();
         },
         blur() {
             editor.commands.blur();
@@ -930,6 +1052,48 @@ function createQuickNotesEditor(element, options = {}) {
             if (coords.top < editorRect.top + 10) {
                 container.scrollTop -= editorRect.top - coords.top + 30;
             }
+        },
+        // --- Find in note (see NoteSearchHighlight above) ---------------
+        /** Set/replace the query; returns { count, activeIndex, query }. */
+        setNoteSearch(query, { caseSensitive = false } = {}) {
+            const trimmed = String(query ?? '');
+            const matches = computeDocMatches(editor.state.doc, trimmed, caseSensitive);
+            const activeIndex = pickInitialMatchIndex(matches, editor.state.selection.from);
+            const tr = editor.state.tr
+                .setMeta(noteSearchKey, { query: trimmed, caseSensitive, matches, activeIndex })
+                .setMeta('addToHistory', false);
+            if (activeIndex >= 0) selectMatch(tr, matches[activeIndex]);
+            editor.view.dispatch(tr);
+            return { count: matches.length, activeIndex, query: trimmed };
+        },
+        /** Next (1) / previous (-1) with wrap-around; returns the new state. */
+        noteSearchStep(direction) {
+            const search = noteSearchKey.getState(editor.state);
+            const count = search?.matches.length ?? 0;
+            if (!search || !search.query || count === 0) {
+                return { count, activeIndex: -1, query: search?.query ?? '' };
+            }
+            const activeIndex = nextMatchIndex(search.activeIndex, count, direction);
+            const tr = editor.state.tr
+                .setMeta(noteSearchKey, { activeIndex })
+                .setMeta('addToHistory', false);
+            selectMatch(tr, search.matches[activeIndex]);
+            editor.view.dispatch(tr);
+            return { count, activeIndex, query: search.query };
+        },
+        /** Drop all highlights and the stored query. */
+        clearNoteSearch() {
+            editor.view.dispatch(
+                editor.state.tr
+                    .setMeta(noteSearchKey, { query: '', caseSensitive: false, matches: [], activeIndex: -1 })
+                    .setMeta('addToHistory', false),
+            );
+        },
+        /** Current { count, activeIndex, query } for the count label. */
+        getNoteSearchState() {
+            const search = noteSearchKey.getState(editor.state);
+            if (!search) return null;
+            return { count: search.matches.length, activeIndex: search.activeIndex, query: search.query };
         },
     };
 }
