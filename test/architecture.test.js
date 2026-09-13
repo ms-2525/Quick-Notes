@@ -150,6 +150,12 @@ test('save and trash preview guards protect note data', () => {
     assert.match(appSource, /restoreEditorAfterTrashPreview\(\)/);
     assert.match(appSource, /note\.title \|\| ''/);
     assert.match(appSource, /Could not save your latest changes\. Close cancelled\./);
+    // Title blur must report a failed flush with the shared warning, exactly
+    // like the leave-note paths (never a silent loss).
+    assert.match(
+        appSource,
+        /on\(dom\.noteTitleInput, 'blur', async \(\) => \{[\s\S]*?if \(!\(await flushPendingSave\(\)\)\) \{[\s\S]*?notifyFlushFailure\(\);/
+    );
     assert.match(appSource, /if \(!filePath\)/);
     assert.match(appSource, /Could not save the pasted image\./);
     assert.match(appSource, /function openNoteFile/);

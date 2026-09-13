@@ -324,6 +324,38 @@ test('a thrown restore error takes the same failure path as an API refusal', asy
     assert.equal(button.textContent, 'Restore');
 });
 
+test('a post-restore callback failure is not treated as a restore failure', async () => {
+    const cleanup = installFakeDocument();
+    try {
+        const listEl = makeListEl();
+        const failures = [];
+        const controller = createCorruptedListController({
+            getListEl: () => listEl,
+            loadCorruptedNotes: async () => [],
+            hasLoadCorrupted: () => true,
+            restoreCorruptedNote: async () => ({ success: true }),
+            onRestored: () => {
+                throw new Error('reload blew up');
+            },
+            onRestoreError: error => failures.push(error),
+            onLoadError: () => {},
+        });
+        const click = bindClickHandler(controller);
+        const button = makeFakeButton('broken.html');
+
+        await click(makeRestoreClick(button));
+
+        // The file is already restored: no failure report, no button reset,
+        // and the recovery list still repaints.
+        assert.equal(failures.length, 0);
+        assert.equal(button.disabled, true);
+        assert.equal(button.textContent, 'Restoring...');
+        assert.equal(listEl.clearCount > 0, true);
+    } finally {
+        cleanup();
+    }
+});
+
 test('clicks outside a restorable row never call the restore API', async () => {
     let restoreCalls = 0;
     const makeController = listEl => createCorruptedListController({

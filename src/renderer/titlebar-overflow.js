@@ -149,6 +149,22 @@ function computeDividerVisibility(sections) {
         Boolean(sectionHasVisibleItem[index] && sectionHasVisibleItem[index + 1]));
 }
 
+/**
+ * Should a mirrored toggle show its "on" dot? The state class is declared
+ * per menu item via `data-toggle-class` and defaults to `active` — the class
+ * most titlebar buttons toggle. The Dock item declares `pinned`, the class
+ * the app really toggles on the sidebar button.
+ *
+ * @param {{classList: {contains: Function}}|null} target - the real button.
+ * @param {{dataset: object}|null} item - the quick-menu item.
+ * @returns {boolean} whether the dot should light.
+ */
+function isToggleTargetOn(target, item) {
+    if (!item) return false;
+    const stateClass = item.dataset?.toggleClass || 'active';
+    return Boolean(target?.classList?.contains(stateClass));
+}
+
 // ============================================
 // TITLEBAR OVERFLOW + QUICK MENUS CONTROLLER
 //
@@ -193,14 +209,15 @@ function createTitlebarOverflowController({ getDom, isDocked, isFocusMode, hideT
 
     /**
      * Reflect each toggle's current on/off state as a dot in a quick menu.
-     * Both quick menus mirror the real buttons via `data-toggle-target`, so
-     * their dots stay in sync with one implementation.
+     * Both quick menus mirror the real buttons via `data-toggle-target`, and
+     * each item names the state class its button toggles (`data-toggle-class`,
+     * default `active`) so their dots stay in sync with one implementation.
      */
     function syncToggleState(root) {
         if (!root) return;
         root.querySelectorAll('[data-toggle-target]').forEach((item) => {
             const target = document.querySelector(item.dataset.toggleTarget);
-            item.classList.toggle('is-on', Boolean(target?.classList.contains('active')));
+            item.classList.toggle('is-on', isToggleTargetOn(target, item));
         });
     }
 
@@ -531,5 +548,6 @@ module.exports = {
     OVERFLOW_SLACK_PX,
     isQuickMenuActionAvailable,
     computeDividerVisibility,
+    isToggleTargetOn,
     createTitlebarOverflowController,
 };

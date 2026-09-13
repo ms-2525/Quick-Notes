@@ -246,6 +246,12 @@ const dom = {
     titlebarOverflowPopup: document.getElementById('titlebar-overflow-popup'),
 };
 
+/**
+ * Title placeholder shipped in index.html. The empty-state hint replaces it
+ * while there are no notes; every note shown must bring it back.
+ */
+const DEFAULT_NOTE_TITLE_PLACEHOLDER = dom.noteTitleInput?.placeholder || '';
+
 function on(element, eventName, handler, options) {
     if (!element) return;
     element.addEventListener(eventName, handler, options);
@@ -1200,7 +1206,9 @@ function bindEditorAndToolbarEvents() {
             updateSaveIndicator('unsaved');
         }
 
-        await flushPendingSave();
+        if (!(await flushPendingSave())) {
+            notifyFlushFailure();
+        }
     });
 
     on(dom.fontSizeUpBtn, 'click', () => {
@@ -2437,7 +2445,11 @@ function applyNoteToEditor(note) {
     // bar and drop the highlights so a stale query can never mislead.
     setNoteSearchVisible(false);
     setEditorContent(note.content || '');
-    if (dom.noteTitleInput) dom.noteTitleInput.value = note.title || '';
+    if (dom.noteTitleInput) {
+        dom.noteTitleInput.value = note.title || '';
+        // A note exists again — the empty-state hint must not linger.
+        dom.noteTitleInput.placeholder = DEFAULT_NOTE_TITLE_PLACEHOLDER;
+    }
 
     // Initialize the counter with the same rule typing uses
     if (dom.noteTitleInput) {
@@ -2460,7 +2472,10 @@ async function deleteNote(noteId, event) {
     if (event) event.stopPropagation();
     const note = getNoteById(noteId);
     if (!note || isNoteDeleted(note)) return;
-    if (getActiveNotes().length <= 1) return;
+    if (getActiveNotes().length <= 1) {
+        showNotification('Cannot delete the only note — create another note first.', 'info');
+        return;
+    }
 
     // Ensure all queued writes are flushed before moving files to trash.
     // This avoids save-vs-delete races that can re-create a just-deleted file.

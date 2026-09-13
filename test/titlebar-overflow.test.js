@@ -1,6 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { computeTitlebarOverflow, isQuickMenuActionAvailable, computeDividerVisibility } = require('../src/renderer/titlebar-overflow.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+    computeTitlebarOverflow,
+    isQuickMenuActionAvailable,
+    computeDividerVisibility,
+    isToggleTargetOn,
+} = require('../src/renderer/titlebar-overflow.js');
+
+const root = path.join(__dirname, '..');
 
 /** Fake button measurement: 28px box + 4px right margin = 32 outer width. */
 const btn = (id, hidden = false) => ({ id, outerWidth: 32, hidden });
@@ -221,4 +230,35 @@ test('dividers between many sections are judged independently', () => {
 test('an empty edge section hides its adjacent divider', () => {
     assert.deepEqual(computeDividerVisibility([[], [item(false)]]), [false]);
     assert.deepEqual(computeDividerVisibility([[item(false)], []]), [false]);
+});
+
+// --- Quick-menu toggle dots --------------------------------------------------
+
+test('the quick-menu dot follows the state class its real button toggles', () => {
+    // The dock button is toggled with `.pinned`, not `.active`.
+    const pinnedTarget = { classList: { contains: name => name === 'pinned' } };
+    assert.equal(isToggleTargetOn(pinnedTarget, { dataset: { toggleClass: 'pinned' } }), true);
+    assert.equal(isToggleTargetOn(pinnedTarget, { dataset: {} }), false);
+
+    // Everything else keeps the default `.active` state class.
+    const activeTarget = { classList: { contains: name => name === 'active' } };
+    assert.equal(isToggleTargetOn(activeTarget, { dataset: {} }), true);
+    assert.equal(isToggleTargetOn(activeTarget, { dataset: { toggleClass: 'pinned' } }), false);
+
+    // A missing target (or item) is never "on".
+    assert.equal(isToggleTargetOn(null, { dataset: {} }), false);
+    assert.equal(isToggleTargetOn(activeTarget, null), false);
+});
+
+test('both Dock to Edge menu items declare the pinned state class', () => {
+    const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
+    const appSource = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+
+    // The two Dock items (Focus Mode menu + titlebar overflow) must declare
+    // the class the app really toggles on the sidebar button.
+    const dockItems = html.match(
+        /data-toggle-target="#sidebar-toggle-btn" data-toggle-class="pinned"/g
+    );
+    assert.equal(dockItems?.length, 2);
+    assert.match(appSource, /sidebarToggleBtn\.classList\.toggle\('pinned', state\.isDocked\)/);
 });

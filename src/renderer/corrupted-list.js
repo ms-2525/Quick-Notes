@@ -132,6 +132,14 @@ function createCorruptedListController({
         }
     }
 
+    /** Re-enable the row's Restore button after a genuine restore failure. */
+    function resetRestoreButton(button) {
+        if (button) {
+            button.disabled = false;
+            button.textContent = 'Restore';
+        }
+    }
+
     async function restore(filename, button) {
         if (!filename || !restoreCorruptedNote) {
             return;
@@ -140,22 +148,32 @@ function createCorruptedListController({
             button.disabled = true;
             button.textContent = 'Restoring...';
         }
+
+        let result;
         try {
-            const result = await restoreCorruptedNote(filename);
-            if (!result?.success) {
-                throw new Error(result?.error || 'Restore failed');
-            }
+            result = await restoreCorruptedNote(filename);
+        } catch (error) {
+            onRestoreError?.(error);
+            resetRestoreButton(button);
+            return;
+        }
+        if (!result?.success) {
+            onRestoreError?.(new Error(result?.error || 'Restore failed'));
+            resetRestoreButton(button);
+            return;
+        }
+
+        // The file is already restored. Anything that fails from here on is a
+        // UI refresh problem, never a restore failure: the button stays
+        // disabled (the row is gone) and the list still repaints.
+        try {
             // Same order as before the extraction: reload the notes (and
             // toast the success) first, then refresh the recovery list.
             await onRestored?.(result);
-            await render();
         } catch (error) {
-            onRestoreError?.(error);
-            if (button) {
-                button.disabled = false;
-                button.textContent = 'Restore';
-            }
+            console.warn('Note restored, but the post-restore refresh failed:', error);
         }
+        await render();
     }
 
     function bindEvents(on) {

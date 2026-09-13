@@ -137,3 +137,24 @@ test('editor exposes TipTap default insertTable for the toolbar button', () => {
     assert.match(editorSource, /cols \?\? defaultTableCols/);
     assert.match(editorSource, /withHeaderRow !== false/);
 });
+
+test('a table paste that fails every insert path falls back to the default paste', () => {
+    const pasteBody = editorSource.slice(
+        editorSource.indexOf('function insertTablePasteContent'),
+        editorSource.indexOf('function getTableCellContext')
+    );
+
+    // The three strategies keep their order: TSV grid → sanitized HTML → raw.
+    assert.match(
+        pasteBody,
+        /looksLikeSpreadsheetPlainText[\s\S]*?buildTableHtmlFromPlainText[\s\S]*?sanitizePastedTableHtml[\s\S]*?return tryInsertTableHtml\(editor, html\)/
+    );
+
+    // The event is only claimed AFTER a strategy inserted something; when
+    // every strategy fails the click-free fallback is ProseMirror's own
+    // paste handling (return false, no preventDefault).
+    assert.match(
+        pasteBody,
+        /if \(!insertTablePasteContent\(editor, html, plain\)\) \{[\s\S]*?return false;[\s\S]*?\}[\s\S]*?event\.preventDefault\(\);[\s\S]*?event\.stopPropagation\(\);[\s\S]*?return true;/
+    );
+});

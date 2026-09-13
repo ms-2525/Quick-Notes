@@ -123,4 +123,32 @@ test.describe('Note CRUD', () => {
         await session.noteRow('Pin race').click();
         await expect(page.locator('#editor .ProseMirror')).toContainText('start typed');
     });
+
+    test('deleting the only note keeps it and explains why', async ({ session }) => {
+        const { page } = session;
+        await session.createNote('Only note', 'keep me');
+
+        await session.openNotesPanel();
+        const row = session.noteRow('Only note');
+        await row.hover();
+        await row.locator('[data-note-action="delete"]').click();
+
+        // Visible info toast instead of a dead click, and nothing was deleted.
+        await expect(page.locator('.notification')).toHaveText(
+            'Cannot delete the only note — create another note first.'
+        );
+        await expect(page.locator('.note-item')).toHaveCount(1);
+        expect(session.listNoteFiles()).toContain('Only note.html');
+    });
+
+    test('the empty-state title hint yields to Note Title once a note exists', async ({ session }) => {
+        const { page } = session;
+        const titleInput = page.locator('#note-title-input');
+
+        // A fresh profile starts with zero notes → the empty-state hint.
+        await expect(titleInput).toHaveAttribute('placeholder', 'No notes - Press Ctrl+N to create');
+
+        await session.startNewNote();
+        await expect(titleInput).toHaveAttribute('placeholder', 'Note Title');
+    });
 });

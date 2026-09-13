@@ -79,3 +79,127 @@ test('createNotesListController routes delegated actions without duplicating fil
     assert.equal(typeof controller.bindEvents, 'function');
     assert.equal(typeof controller.render, 'function');
 });
+
+// ---- Active-row scroll policy ----------------------------------------------
+// Minimal DOM stand-in: enough for buildNoteListItem + the render pipeline.
+
+function makeElement(tagName = 'div') {
+    const classes = new Set();
+    const el = {
+        tagName: String(tagName).toUpperCase(),
+        className: '',
+        textContent: '',
+        innerHTML: '',
+        dataset: {},
+        tabIndex: 0,
+        children: [],
+        classList: {
+            add: (...names) => names.forEach(name => classes.add(name)),
+            remove: (...names) => names.forEach(name => classes.delete(name)),
+            contains: name => classes.has(name),
+            toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
+        },
+        appendChild(child) {
+            el.children.push(child);
+            return child;
+        },
+        setAttribute(name, value) {
+            el[name] = value;
+        },
+    };
+    return el;
+}
+
+function installFakeDocument() {
+    globalThis.document = {
+        createElement: tag => makeElement(tag),
+        createDocumentFragment: () => makeElement('#fragment'),
+    };
+    return () => {
+        delete globalThis.document;
+    };
+}
+
+/** List element double: records clears and active-row scrollIntoView calls. */
+function makeListEl(getActiveNoteId) {
+    const el = makeElement('ul');
+    let clearCount = 0;
+    let scrollCount = 0;
+    return {
+        el,
+        get clearCount() {
+            return clearCount;
+        },
+        get scrollCount() {
+            return scrollCount;
+        },
+        querySelector() {
+            const id = getActiveNoteId();
+            if (id === null || id === undefined) return null;
+            return {
+                dataset: { noteId: String(id) },
+                scrollIntoView() {
+                    scrollCount += 1;
+                },
+            };
+        },
+        contains() {
+            return true;
+        },
+        set innerHTML(_) {
+            clearCount += 1;
+            el.children = [];
+        },
+        get innerHTML() {
+            return '';
+        },
+        appendChild: el.appendChild,
+    };
+}
+
+test('the active row scrolls into view only when the active note changed', () => {
+    const cleanup = installFakeDocument();
+    try {
+        const listNotes = [
+            { id: 1, title: 'First', content: '', tags: [] },
+            { id: 2, title: 'Second', content: '', tags: [] },
+        ];
+        // The active row actually present in the rendered DOM (null when a
+        // filter hides it).
+        let visibleActiveId = 1;
+        const listEl = makeListEl(() => visibleActiveId);
+        const controller = createNotesListController({
+            getListEl: () => listEl,
+            getActiveNotes: () => listNotes,
+            getCurrentNoteId: () => visibleActiveId,
+            getSearchQuery: () => '',
+            getSelectedTag: () => null,
+            resolveTags: note => note.tags || [],
+            escapeHtml: t => t,
+            formatShortDate: () => 'Jan 1',
+            formatRelativeTime: () => 'Just now',
+        });
+
+        // First paint brings the active row into view.
+        controller.render();
+        assert.equal(listEl.scrollCount, 1);
+
+        // Relative-time refresh / title keystrokes re-render the same active
+        // note — no scroll churn.
+        controller.render();
+        controller.render();
+        assert.equal(listEl.scrollCount, 1);
+
+        // Switching notes scrolls to the new active row.
+        visibleActiveId = 2;
+        controller.render();
+        assert.equal(listEl.scrollCount, 2);
+
+        // A re-render with the active row filtered out never scrolls.
+        visibleActiveId = null;
+        controller.render();
+        assert.equal(listEl.scrollCount, 2);
+    } finally {
+        cleanup();
+    }
+});

@@ -143,6 +143,13 @@ function createNotesListController({
     onSelectTag,
     onAfterRender,
 }) {
+    /**
+     * Id of the active note the list last scrolled to. Re-renders that keep
+     * the same active note (relative-time refresh, title keystrokes, saves)
+     * must not re-scroll — only a real note switch moves the list.
+     */
+    let lastScrolledActiveId = null;
+
     function render() {
         const listEl = getListEl?.();
         if (!listEl) {
@@ -194,7 +201,11 @@ function createNotesListController({
 
         const activeItem = listEl.querySelector('.note-item.active');
         if (activeItem) {
-            activeItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            const activeNoteId = Number(activeItem.dataset.noteId);
+            if (activeNoteId !== lastScrolledActiveId) {
+                activeItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                lastScrolledActiveId = activeNoteId;
+            }
         }
 
         onAfterRender?.();

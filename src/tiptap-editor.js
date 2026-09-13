@@ -370,16 +370,14 @@ function tryInsertTableHtml(editor, html) {
     }
 }
 
-function handleTablePaste(editor, event) {
-    const html = event.clipboardData?.getData('text/html') || '';
-    if (!/<table\b/i.test(html)) return false;
-
-    event.preventDefault();
-    event.stopPropagation();
-
-    const plain = event.clipboardData?.getData('text/plain') || '';
-
-    // 1) Prefer TSV → exact Excel selection size (needs <p> wrappers for TipTap schema).
+/**
+ * Insert pasted table content, trying every strategy in order:
+ * 1) TSV → exact Excel selection size (needs <p> wrappers for TipTap schema).
+ * 2) Sanitized HTML fitted to plain-text dimensions when available.
+ * 3) Original HTML (better than swallowing the paste).
+ * Returns true when one of them inserted.
+ */
+function insertTablePasteContent(editor, html, plain) {
     if (looksLikeSpreadsheetPlainText(plain)) {
         const fromPlain = buildTableHtmlFromPlainText(plain);
         if (fromPlain && tryInsertTableHtml(editor, fromPlain)) {
@@ -387,17 +385,29 @@ function handleTablePaste(editor, event) {
         }
     }
 
-    // 2) Sanitized HTML fitted to plain-text dimensions when available.
     const cleaned = sanitizePastedTableHtml(html, plain);
     if (cleaned && tryInsertTableHtml(editor, cleaned)) {
         return true;
     }
 
-    // 3) Last resort: original HTML (better than swallowing the paste).
-    if (tryInsertTableHtml(editor, html)) {
-        return true;
+    return tryInsertTableHtml(editor, html);
+}
+
+function handleTablePaste(editor, event) {
+    const html = event.clipboardData?.getData('text/html') || '';
+    if (!/<table\b/i.test(html)) return false;
+
+    const plain = event.clipboardData?.getData('text/plain') || '';
+
+    if (!insertTablePasteContent(editor, html, plain)) {
+        // Every insert strategy failed. Do not claim the event: ProseMirror's
+        // own paste handling runs so the clipboard content still lands
+        // (visible fallback) instead of vanishing silently.
+        return false;
     }
 
+    event.preventDefault();
+    event.stopPropagation();
     return true;
 }
 
