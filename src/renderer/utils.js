@@ -108,6 +108,5 @@ module.exports = {
     normalizeNoteRecord,
     safeArray,
     safeBoolean,
-    safeString,
     sortActiveNotes
 };

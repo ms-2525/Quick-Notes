@@ -259,7 +259,6 @@ function createTooltipController({ doc = document, delayMs = DEFAULT_DELAY_MS } 
 }
 
 module.exports = {
-    DEFAULT_DELAY_MS,
     TOOLTIP_SOURCE_SELECTOR,
     createTooltipController,
     pickTooltipContent,

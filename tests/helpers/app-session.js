@@ -345,5 +345,5 @@ async function launchQuickNotes({ dataDir } = {}) {
     return new AppSession({ electronApp, page, dataDir: resolvedDataDir });
 }
 
-module.exports = { launchQuickNotes, AppSession, DATA_ROOT };
+module.exports = { launchQuickNotes };
 

@@ -24,5 +24,4 @@ function isPathInsideDirectory(filePath, directory) {
 
 module.exports = {
     isPathInsideDirectory,
-    normalizePathForComparison,
 };

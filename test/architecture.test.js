@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+const { CONSTANTS } = require('../src/constants.js');
+
 const root = path.join(__dirname, '..');
 
 test('all local HTML assets exist and element IDs are unique', () => {
@@ -96,6 +98,91 @@ test('dead leftovers stay dead (no orphan helpers in maintained sources)', () =>
     assert.doesNotMatch(appSource, /formatTimestamp/);
     assert.doesNotMatch(appSource, /enqueuePendingSave/);
     assert.doesNotMatch(notesListSource, /buildNotePreviewText/);
+});
+
+test('duplicated limits stay single-source (title max, filename chars, find cap)', () => {
+    // Title max: CONSTANTS owns the number; the main-process filename
+    // builder defaults to it, and the static HTML copies (maxlength +
+    // counter boot text) are pinned here — they cannot import the runtime
+    // constant, so drift would otherwise be silent.
+    const noteFormatSource = fs.readFileSync(path.join(root, 'src/main/note-format.js'), 'utf8');
+    assert.match(noteFormatSource, /maxLength\s*=\s*CONSTANTS\.MAX_NOTE_TITLE_LENGTH/);
+    assert.doesNotMatch(noteFormatSource, /maxLength\s*=\s*120\b/);
+
+    const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
+    const maxLength = html.match(/<input id="note-title-input"[^>]*\smaxlength="(\d+)"/);
+    assert.ok(maxLength, 'the title input must declare a maxlength');
+    assert.equal(Number(maxLength[1]), CONSTANTS.MAX_NOTE_TITLE_LENGTH);
+    const bootCounter = html.match(/<span id="title-char-counter"[^>]*>0\/(\d+)</);
+    assert.ok(bootCounter, 'the title counter must ship a static boot value');
+    assert.equal(Number(bootCounter[1]), CONSTANTS.MAX_NOTE_TITLE_LENGTH);
+
+    // Invalid filename characters: one owner in CONSTANTS; the main-process
+    // filename builder and the renderer title sanitizer each build their own
+    // /g matcher from it. A second literal char class is forbidden.
+    const noteTextSource = fs.readFileSync(path.join(root, 'src/renderer/note-text.js'), 'utf8');
+    const constantsSource = fs.readFileSync(path.join(root, 'src/constants.js'), 'utf8');
+    assert.match(constantsSource, /INVALID_FILENAME_CHAR_CLASS/);
+    for (const source of [noteFormatSource, noteTextSource]) {
+        assert.match(source, /new RegExp\(\s*CONSTANTS\.INVALID_FILENAME_CHAR_CLASS\s*,\s*'g'\s*\)/);
+        assert.equal(
+            source.includes(String.raw`[\\/:*?"<>|]`),
+            false,
+            'the invalid-filename character class must live only in constants.js'
+        );
+    }
+
+    // Find-in-note cap: note-search.js owns the value; the Tiptap adapter
+    // imports it instead of keeping a mirrored literal.
+    const editorSource = fs.readFileSync(path.join(root, 'src/tiptap-editor.js'), 'utf8');
+    const noteSearchSource = fs.readFileSync(path.join(root, 'src/editor/note-search.js'), 'utf8');
+    assert.match(noteSearchSource, /DEFAULT_MAX_MATCHES\s*=\s*2000/);
+    assert.match(editorSource, /DEFAULT_MAX_MATCHES/);
+    assert.doesNotMatch(editorSource, /\b2000\b/);
+});
+
+test('exports removed by the audit cleanup stay removed', () => {
+    const exportsBlock = (file) => {
+        const source = fs.readFileSync(path.join(root, file), 'utf8');
+        return source.match(/module\.exports\s*=\s*\{([\s\S]*?)\};/)?.[1] ?? '';
+    };
+    const removed = {
+        'src/main/note-format.js': ['buildNoteRecord', 'recoverLegacyBodyContent', 'escapeHtml', 'unescapeHtml'],
+        'src/main/url-policy.js': ['ALLOWED_EXTERNAL_PROTOCOLS'],
+        'src/main/image-path-policy.js': ['normalizePathForComparison'],
+        'src/renderer/notes-list.js': ['buildNoteListItem', 'normalizeSearchQuery', 'noteMatchesTag'],
+        'src/renderer/trash-list.js': ['buildTrashListItem'],
+        'src/renderer/utils.js': ['safeString'],
+        'src/renderer/tooltip.js': ['DEFAULT_DELAY_MS'],
+        'src/renderer/settings-helpers.js': ['SETTINGS_COMPARE_KEYS'],
+        'src/renderer/titlebar-overflow.js': ['OVERFLOW_SLACK_PX'],
+        'src/renderer/keyboard-shortcuts.js': ['CTRL_SHORTCUT_ACTIONS'],
+        'src/editor/excel-table-html.js': [
+            'EXCEL_NOISE_MEDIA_SELECTOR',
+            'countLeadingEmptyRows',
+            'countTrailingEmptyRows',
+            'getDirectRowCells',
+            'removeExcelMedia',
+            'scoreTable',
+        ],
+        'tests/helpers/app-session.js': ['AppSession', 'DATA_ROOT'],
+    };
+    for (const [file, names] of Object.entries(removed)) {
+        const block = exportsBlock(file);
+        for (const name of names) {
+            assert.doesNotMatch(
+                block,
+                new RegExp(`\\b${name}\\b`),
+                `${file} must not re-export ${name} — it has no production or test consumer`
+            );
+        }
+    }
+
+    // Service bags carry only members callers actually use.
+    const backupSource = fs.readFileSync(path.join(root, 'src/main/backup-service.js'), 'utf8');
+    assert.doesNotMatch(backupSource, /getLatestStatus,\s*COMPLETE_MARKER/);
+    const dockSource = fs.readFileSync(path.join(root, 'src/main/dock-service.js'), 'utf8');
+    assert.doesNotMatch(dockSource, /return \{\s*dockState,/);
 });
 
 test('quick-menu availability and dock-split math stay in their modules', () => {

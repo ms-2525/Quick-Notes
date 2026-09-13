@@ -33,6 +33,14 @@ const CONSTANTS = {
     // Limits
     MAX_NOTE_TITLE_LENGTH: 120,
     TITLE_COUNTER_WARNING_RATIO: 0.8,
+    /**
+     * Windows forbids these characters in file names. Stored as a RegExp
+     * source string so the main-process filename builder (note-format.js)
+     * and the renderer title sanitizer (renderer/note-text.js) each build
+     * their own /g matcher from the one source — never a second character
+     * class literal, and no shared stateful /g RegExp instance.
+     */
+    INVALID_FILENAME_CHAR_CLASS: '[\\\\/:*?"<>|]',
     MAX_TAGS_PER_NOTE: 3,
     MAX_IMAGE_BYTES: 10 * 1024 * 1024,
     TABLE_CELL_MIN_WIDTH: 60,

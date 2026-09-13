@@ -1,5 +1,10 @@
 const { CONSTANTS } = require('../constants.js');
 
+// Windows-invalid filename characters: the character list lives once in
+// CONSTANTS.INVALID_FILENAME_CHAR_CLASS; this module builds its own /g
+// matcher (a shared /g RegExp would be stateful with .test()).
+const INVALID_FILENAME_CHARS = new RegExp(CONSTANTS.INVALID_FILENAME_CHAR_CLASS, 'g');
+
 function escapeHtml(text) {
     if (!text) return '';
     return text
@@ -32,11 +37,11 @@ function extractNoteId(htmlContent) {
     return Number.isFinite(noteId) ? noteId : null;
 }
 
-function sanitizeFilename(title, maxLength = 120) {
+function sanitizeFilename(title, maxLength = CONSTANTS.MAX_NOTE_TITLE_LENGTH) {
     if (!title || typeof title !== 'string') return 'Untitled.html';
 
     let safe = title
-        .replace(/[\\/:*?"<>|]/g, '_')
+        .replace(INVALID_FILENAME_CHARS, '_')
         .replace(/[\x00-\x1f\x80-\x9f]/g, '')
         .trim();
 
@@ -288,14 +293,10 @@ function parseNoteHtml(htmlContent, filename, attemptRecovery = true) {
 }
 
 module.exports = {
-    buildNoteRecord,
     createNoteHtml,
-    escapeHtml,
     extractNoteContentDiv,
     extractNoteId,
     extractNoteMeta,
     parseNoteHtml,
-    recoverLegacyBodyContent,
     sanitizeFilename,
-    unescapeHtml,
 };

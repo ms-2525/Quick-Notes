@@ -222,6 +222,7 @@ Other important constants:
 
 - `MAX_NOTE_TITLE_LENGTH`: 120  
 - `TITLE_COUNTER_WARNING_RATIO`: 0.8  
+- `INVALID_FILENAME_CHAR_CLASS`: regex source for the Windows-invalid filename characters (`[\\/:*?"<>|]`). The main-process filename builder (`note-format.js`) and the renderer title sanitizer (`renderer/note-text.js`) each build their own `/g` matcher from it — never a second character-class literal, and no shared stateful `/g` RegExp. The static copies in `index.html` (`maxlength`, counter boot text) are pinned to `MAX_NOTE_TITLE_LENGTH` by `test/architecture.test.js`.
 - `MAX_TAGS_PER_NOTE`: 3  
 - `MAX_IMAGE_BYTES`: 10 MB  
 - `TRASH_RETENTION_DAYS`: 35  
@@ -534,7 +535,7 @@ Suite under `test/` (run with `npm test`):
 | Renderer pure | `keyboard-shortcuts`, `reset-size`, `save-controller`, `notes-list`, `trash-list`, `corrupted-list`, `tags`, `renderer-utils` |
 | Geometry / queue / close | `window-bounds`, `serial-queue`, `safe-close` |
 
-E2E: `tests/e2e/*.spec.js` (Playwright drives the real Electron app; isolated per-test user-data folder; helpers in `tests/helpers/`). Specs: boot, editor, editor-elements, editor-lists, editor-divider, close-integrity, notes, panels, trash, window-controls, focus-mode, peek-mode, dock-resize. The dock specs drive the real Windows AppBar and must poll for settled geometry — a one-shot bounds read right after a dock toggle can still see the pre-dock size. Every dock test ends undocked; app exit releases the AppBar. Collapsed titlebar buttons must be driven through the ⋮ overflow menu (`AppSession.toggleSettingsPanel()` tries the direct button, then falls back) — at the default 360px floating width the settings button starts collapsed, so clicking it directly is machine- and state-dependent. Visual checks: `node scripts/screenshot-settings.js` (`npm run shots:settings`) launches the app the same isolated way and saves Settings-popup interaction shots (open, hover, focus, toggle, docking select, compact) to `%TEMP%\quick-notes-settings-shots\` for pixel review — it is not part of `npm test`.
+E2E: `tests/e2e/*.spec.js` (Playwright drives the real Electron app; isolated per-test user-data folder; helpers in `tests/helpers/`). Specs: boot, editor, editor-elements, editor-lists, editor-divider, close-integrity, notes, panels, trash, window-controls, focus-mode, peek-mode, dock-resize. The dock specs drive the real Windows AppBar and must poll for settled geometry — a one-shot bounds read right after a dock toggle can still see the pre-dock size. Every dock test ends undocked; app exit releases the AppBar. Collapsed titlebar buttons must be driven through the ⋮ overflow menu (the `launchQuickNotes()` session helper's `toggleSettingsPanel()` tries the direct button, then falls back) — at the default 360px floating width the settings button starts collapsed, so clicking it directly is machine- and state-dependent. Visual checks: `node scripts/screenshot-settings.js` (`npm run shots:settings`) launches the app the same isolated way and saves Settings-popup interaction shots (open, hover, focus, toggle, docking select, compact) to `%TEMP%\quick-notes-settings-shots\` for pixel review — it is not part of `npm test`.
 
 Manual checks still needed for UX, multi-monitor dock, and screen-share.
 

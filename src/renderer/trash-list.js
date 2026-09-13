@@ -129,7 +129,6 @@ function createTrashListController({
 }
 
 module.exports = {
-    buildTrashListItem,
     createTrashListController,
     mergeTrashNotesIntoState,
     sortDeletedNotes,

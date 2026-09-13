@@ -14,6 +14,5 @@ function isAllowedExternalUrl(url) {
 }
 
 module.exports = {
-    ALLOWED_EXTERNAL_PROTOCOLS,
     isAllowedExternalUrl,
 };

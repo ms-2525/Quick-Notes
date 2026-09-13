@@ -241,7 +241,7 @@ function createBackupService(notesDir, options = {}) {
         }
     }
 
-    return { cleanup, create, exists, getLatestStatus, COMPLETE_MARKER };
+    return { cleanup, create, exists, getLatestStatus };
 }
 
 module.exports = { createBackupService, COMPLETE_MARKER };

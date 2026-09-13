@@ -261,11 +261,8 @@ function createNotesListController({
 }
 
 module.exports = {
-    buildNoteListItem,
     createNotesListController,
     filterNotesForList,
-    normalizeSearchQuery,
     noteMatchesSearch,
-    noteMatchesTag,
     stripHtmlToText,
 };

@@ -58,7 +58,7 @@ once in `AGENTS.md` → "Source of Truth".
 | `keyboard-shortcuts.js` | Shortcut intent resolution + escape priority |
 | `save-controller.js` | Debounced, serialized save queue (claim-before-write, one pending path) |
 | `notes-list.js` / `trash-list.js` / `corrupted-list.js` | Notes/trash/corrupted-recovery list DOM controllers (filter rules live only in `notes-list.js`) |
-| `note-text.js` | Empty-HTML normalization + title sanitize/counter rules — shared single source with the Tiptap adapter |
+| `note-text.js` | Empty-HTML normalization + title sanitize/counter rules — shared single source with the Tiptap adapter (invalid-filename char class comes from `CONSTANTS.INVALID_FILENAME_CHAR_CLASS`) |
 | `note-search-bar.js` | Find-in-note bar DOM controller (debounced input, Enter/Shift+Enter steps, "N of M" count) |
 | `tags.js` | Tag domain rules + selector/filter UI (`note.tags` on the note is the one source; persists via pending-save) |
 | `settings-helpers.js` | Settings compare helpers + panel bindings / live apply |
@@ -77,7 +77,7 @@ once in `AGENTS.md` → "Source of Truth".
 - `spreadsheet-paste.js` — TSV/plain-text → table HTML (the preferred Excel paste path).
 - `excel-table-html.js` — Excel HTML sanitize/fit: strips `on*` handlers, mso classes and noise media, trims phantom columns/spacer rows to the TSV shape; tested sibling of `spreadsheet-paste.js`. The adapter (`handleTablePaste`) only orchestrates the order: TSV → sanitized HTML → raw.
 - `typewriter-scroll.js` — Caret-park and tail-padding geometry.
-- `note-search.js` — Find-in-note matching engine: case-insensitive substring `collectMatches` (regex-escaped, 2000-match cap), `nextMatchIndex` wrap-around, `pickInitialMatchIndex`.
+- `note-search.js` — Find-in-note matching engine: case-insensitive substring `collectMatches` (regex-escaped, `DEFAULT_MAX_MATCHES` = 2000 cap), `nextMatchIndex` wrap-around, `pickInitialMatchIndex`.
 
 ## IPC
 
@@ -125,3 +125,11 @@ Empty-note HTML detection · title-length warning · popup placement · tag
 list/rules · quick-menu availability · dock-split ratio · accent/danger/
 scrollbar/tooltip chrome · notification UX · find-in-note matching · save
 queue — reuse the gold-standard sibling above.
+
+Single-source values: title max = `CONSTANTS.MAX_NOTE_TITLE_LENGTH`;
+invalid-filename character class = `CONSTANTS.INVALID_FILENAME_CHAR_CLASS`
+(both consumers build their own `/g` matcher; never a second literal);
+find-in-note match cap = `DEFAULT_MAX_MATCHES` in `src/editor/note-search.js`
+(the Tiptap adapter imports it; never mirror the number). Static copies
+that cannot import (`index.html` maxlength / counter boot text) are pinned
+to the constant by architecture tests.

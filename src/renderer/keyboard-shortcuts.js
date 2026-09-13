@@ -97,7 +97,6 @@ function resolveKeyboardIntent(event, uiState = {}) {
 }
 
 module.exports = {
-    CTRL_SHORTCUT_ACTIONS,
     ESCAPE_ACTION_PRIORITY,
     buildCtrlCombo,
     resolveEscapeAction,

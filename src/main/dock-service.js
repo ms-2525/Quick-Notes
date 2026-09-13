@@ -333,7 +333,6 @@ function createDockService({
     }
 
     return {
-        dockState,
         exitDockMode,
         forceReleaseWindowsAppBar,
         getDockState,

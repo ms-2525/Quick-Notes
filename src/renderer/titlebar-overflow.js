@@ -545,7 +545,6 @@ function createTitlebarOverflowController({ getDom, isDocked, isFocusMode, hideT
 
 module.exports = {
     computeTitlebarOverflow,
-    OVERFLOW_SLACK_PX,
     isQuickMenuActionAvailable,
     computeDividerVisibility,
     isToggleTargetOn,

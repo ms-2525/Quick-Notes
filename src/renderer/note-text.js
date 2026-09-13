@@ -1,5 +1,7 @@
 'use strict';
 
+const { CONSTANTS } = require('../constants.js');
+
 /**
  * One owner for the note-content rules that used to be forked between the
  * Tiptap editor adapter (src/tiptap-editor.js) and the renderer orchestrator
@@ -31,12 +33,12 @@ const EMPTY_PLACEHOLDER_FORMS = new Set([
 ]);
 
 /**
- * Windows-invalid filename characters. The global flag is SAFE here because
- * this regex is only ever used with .replace(), never .test() — a /g regex
- * is stateful with .test() and flips true/false on repeated calls (the bug
- * the old inline comment in app.js warned about).
+ * Windows-invalid filename characters: the character list lives once in
+ * CONSTANTS.INVALID_FILENAME_CHAR_CLASS. Each module builds its own /g
+ * matcher from it (a shared /g RegExp object is stateful with .test();
+ * this one is only ever used with .replace()).
  */
-const INVALID_FILENAME_CHARS = /[\\/:*?"<>|]/g;
+const INVALID_FILENAME_CHARS = new RegExp(CONSTANTS.INVALID_FILENAME_CHAR_CLASS, 'g');
 
 /**
  * Return '' when the HTML is one of the known empty placeholder forms

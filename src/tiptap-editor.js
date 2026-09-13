@@ -33,6 +33,7 @@ import {
 // Find-in-note: pure match math (unit-tested); the plugin below adapts it
 // to ProseMirror decorations.
 import {
+    DEFAULT_MAX_MATCHES,
     collectMatches,
     nextMatchIndex,
     pickInitialMatchIndex,
@@ -632,8 +633,8 @@ const TABLE_COMMANDS = new Set([
 const noteSearchKey = new PluginKey('quicknotesNoteSearch');
 
 // Safety cap so a pathological query on a huge note can never freeze the
-// editor (mirrors the default in note-search.js; kept explicit here).
-const MAX_NOTE_SEARCH_MATCHES = 2000;
+// editor. The value lives once in note-search.js (DEFAULT_MAX_MATCHES) —
+// never mirror it here.
 
 /**
  * Walk every text node and collect match ranges in document positions.
@@ -644,11 +645,11 @@ function computeDocMatches(doc, query, caseSensitive) {
     if (!query || !String(query).trim()) return [];
     const matches = [];
     doc.descendants((node, pos) => {
-        if (matches.length >= MAX_NOTE_SEARCH_MATCHES) return false;
+        if (matches.length >= DEFAULT_MAX_MATCHES) return false;
         if (!node.isText || !node.text) return;
         const found = collectMatches(node.text, query, {
             caseSensitive,
-            maxMatches: MAX_NOTE_SEARCH_MATCHES - matches.length,
+            maxMatches: DEFAULT_MAX_MATCHES - matches.length,
         });
         for (const match of found) {
             matches.push({ from: pos + match.from, to: pos + match.to });

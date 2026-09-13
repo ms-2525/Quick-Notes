@@ -608,7 +608,6 @@ function createSettingsController({
 }
 
 module.exports = {
-    SETTINGS_COMPARE_KEYS,
     createSettingsController,
     formatBackupStatus,
     formatCleanupImagesResult,
