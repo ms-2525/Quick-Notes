@@ -263,6 +263,21 @@ npm run build:assets
 10. Dock/undock on the target display
 11. If using screen-share hide, test in the real capture app
 
+### Publishing to GitHub
+
+12. Tag the release and push the tag: `git tag v<version>` then `git push --tags`
+13. Publish the installer: `gh release create v<version> "dist/Quick Notes Setup <version>.exe"`
+14. Delete the installer of every superseded version: `gh release delete-asset <old-tag> "<old installer>" -y`
+
+Only the current version's installer is kept on GitHub. Step 14 is deliberate, so expect old
+download links to stop working after a new version ships. Never run step 14 against the release you
+just published — deleting the current version's only asset leaves that release with no installer.
+
+Release v4.0.0 is published from tag `v4.0.0`; its asset was uploaded under a dotted name
+(`Quick.Notes.Setup.4.0.0.exe`) while the build output uses spaces
+(`Quick Notes Setup 4.0.0.exe`). Prefer the build's real filename in step 13 so the asset name is
+reproducible from a fresh build.
+
 ## Maintenance Rules
 
 - Verify from source before trusting docs.
